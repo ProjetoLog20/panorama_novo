@@ -1,8 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/components/ui/use-toast'
 import { CONTAS_ORCAMENTO_USADAS } from '@/lib/constants'
-import { fetchOrcamentoPaginado } from '@/lib/orcamento-fetch'
+import {
+  forcarNovaBusca, gravarCache, lerCache, liberarFetchEmAndamento, marcarIdentidadeAtual, pegarOuCriarFetchEmAndamento,
+  type DadosCarregados,
+} from '@/lib/data-provider-cache'
 import type { DreLongoRow, MetaPerdas, OrcamentoLinha, PainelPerdasAux, Unidade } from '@/types'
 
 interface DataContextValue {
@@ -20,6 +24,17 @@ interface DataContextValue {
 }
 
 const DataContext = createContext<DataContextValue | null>(null)
+
+/** Quanto tempo um cache (compartilhado entre instâncias, ou a revalidação por foco) é considerado bom o bastante sem refazer a busca. */
+const INTERVALO_MINIMO_MS = 10 * 60 * 1000
+
+interface ResultadoBusca {
+  unidadesRows: Unidade[]
+  dreR: PromiseSettledResult<DreLongoRow[]>
+  auxR: PromiseSettledResult<PainelPerdasAux[]>
+  metasR: PromiseSettledResult<MetaPerdas[]>
+  orcamentoR: PromiseSettledResult<OrcamentoLinha[]>
+}
 
 /**
  * Busca uma tabela/view unidade por unidade, em vez de paginar por
@@ -54,8 +69,10 @@ async function fetchPorUnidade<T>(
   tabela: string,
   codigosUnidades: string[],
   colunasOrdem: string[],
-  /** Mesmo corte que já existia só pro Orçamento (ver fetchOrcamentoPaginado abaixo) — nenhuma tela do app olha além de "ano atual - 2". */
+  /** Nenhuma tela do app olha além de "ano atual - 1". */
   anoMinimo?: number,
+  /** Só o Orçamento usa — mesmo filtro que a tela já aplicava (`CONTAS_ORCAMENTO_USADAS`). */
+  contaCodigos?: string[],
 ): Promise<T[]> {
   const PAGE = 10000   // por unidade — não deveria nunca disparar na prática, é só precaução
   const CONCURRENT = 5
@@ -67,6 +84,7 @@ async function fetchPorUnidade<T>(
     while (!acabou) {
       let query = supabase.from(tabela).select('*').eq('unidade', codigo)
       if (anoMinimo !== undefined) query = query.gte('ano', anoMinimo)
+      if (contaCodigos !== undefined) query = query.in('conta_codigo', contaCodigos)
       for (const coluna of colunasOrdem) query = query.order(coluna, { ascending: true })
       const { data, error } = await query.range(pagina * PAGE, (pagina + 1) * PAGE - 1)
       if (error) throw error
@@ -86,13 +104,78 @@ async function fetchPorUnidade<T>(
   return linhas
 }
 
+/** A busca de verdade (rede) — só grava no cache compartilhado (`gravarCache`) se as 4 buscas derem certo; um resultado parcial/com erro não deveria ser tratado como "bom" pela próxima instância de DataProvider que montar. */
+async function buscarTudo(role: 'admin' | 'unidade' | null, minhaUnidade: string | null, identidade: string): Promise<ResultadoBusca> {
+  const unidadesResult = await supabase.from('unidades').select('*').order('nome')
+  if (unidadesResult.error) throw new Error(`Unidades: ${unidadesResult.error.message}`)
+  const unidadesRows = unidadesResult.data as Unidade[]
+
+  // Usuário não-admin só enxerga a própria unidade + AMBEV nessas tabelas
+  // (RLS de mv_dre_longo/painel_perdas_aux/metas_perdas/orcamentos já filtra
+  // o resto pra vazio) — buscar as outras dezenas de unidades uma a uma só
+  // pra receber vazio é desperdício de request a cada sessão. Admin continua
+  // buscando todas, já que de fato enxerga todas.
+  const codigosUnidades = role === 'admin'
+    ? unidadesRows.map(u => u.codigo)
+    : unidadesRows.map(u => u.codigo).filter(c => c === minhaUnidade || c === 'AMBEV')
+
+  // Promise.allSettled, não Promise.all: uma busca falhar (estourar timeout
+  // etc) não pode derrubar as outras junto.
+  const [dreR, auxR, metasR, orcamentoR] = await Promise.allSettled([
+    // Sem corte de ano, essa busca (de longe a mais pesada: todas as
+    // unidades × todas as contas × todos os meses × MENSAL/ACUMULADO_ANO ×
+    // negócio, desde o primeiro ano importado) cresce pra sempre e é o
+    // principal motivo do carregamento lento do app. Nenhum seletor de ano
+    // do app (Farol/RV/Ranking/Reunião/Orçamento — ver cada `ANOS_OPCOES`)
+    // vai além de "ano atual - 1" (a comparação com o ano anterior), então o
+    // corte é esse: conferido que não existe nenhum cálculo ou seletor que
+    // olhe 2 anos pra trás.
+    fetchPorUnidade<DreLongoRow>(
+      'mv_dre_longo', codigosUnidades, ['negocio', 'ano', 'mes', 'tipo_periodo', 'conta_codigo'],
+      new Date().getFullYear() - 1,
+    ),
+    fetchPorUnidade<PainelPerdasAux>('painel_perdas_aux', codigosUnidades, ['id']),
+    fetchPorUnidade<MetaPerdas>('metas_perdas', codigosUnidades, ['id']),
+    // Orçamento buscava por OFFSET global — a mesma armadilha que o DRE já
+    // tinha e foi corrigida (ver comentário de `fetchPorUnidade` lá em
+    // cima): OFFSET fica mais caro a cada página numa tabela que só cresce,
+    // o Postgres precisa pular cada vez mais linha antes de responder
+    // (visto na prática: ~7s por página, offset 70000+ — paralelizar isso só
+    // concentrava esse custo, 5 OFFSETs fundos competindo pelo mesmo pooler
+    // ao mesmo tempo). `orcamentos` já tem índice por unidade
+    // (idx_orcamentos_lookup, migration 021), então pagina por unidade igual
+    // o DRE: cada busca individual fica rápida não importa quão grande a
+    // tabela fique.
+    fetchPorUnidade<OrcamentoLinha>(
+      'orcamentos', codigosUnidades, ['negocio', 'ano', 'mes', 'conta_codigo'],
+      new Date().getFullYear() - 1, CONTAS_ORCAMENTO_USADAS,
+    ),
+  ])
+
+  if (dreR.status === 'fulfilled' && auxR.status === 'fulfilled' && metasR.status === 'fulfilled' && orcamentoR.status === 'fulfilled') {
+    const dados: DadosCarregados = {
+      rowsDreTodas: dreR.value, rowsAux: auxR.value, metasPerdas: metasR.value,
+      orcamentos: orcamentoR.value, unidades: unidadesRows,
+    }
+    gravarCache(identidade, dados)
+  }
+
+  return { unidadesRows, dreR, auxR, metasR, orcamentoR }
+}
+
 /**
- * Provider que busca os três datasets pesados uma única vez por sessão e os
+ * Provider que busca os datasets pesados uma única vez por sessão e os
  * compartilha com todas as páginas. Navegar entre Farol → Ranking → Painel de
- * Perdas não refaz nenhum fetch — os dados já estão em memória.
+ * Perdas não refaz nenhum fetch — os dados já estão em memória. O mesmo vale
+ * entre as 5 instâncias de Provider do app inteiro (grupo principal + 4
+ * decks de apresentação do SDG, ver App.tsx e `src/lib/data-provider-cache.ts`):
+ * sair do Farol de Metas e entrar direto num deck de apresentação do SDG
+ * reaproveita a mesma busca, em vez de refazer tudo de novo.
  *
  * Após uma importação de DRE, chame `revalidarAposImport()` para atualizar
- * a view materializada no Supabase e recarregar o cache.
+ * a view materializada no Supabase e recarregar o cache (ignorando o que já
+ * tinha em cache — é o único jeito de garantir dado fresco depois de
+ * importar).
  */
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [rowsDreTodas, setRowsDreTodas] = useState<DreLongoRow[]>([])
@@ -103,10 +186,28 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const { toast } = useToast()
+  const { role, unidade: minhaUnidade } = useAuth()
   const ultimaBuscaRef = useRef(0)
 
-  const carregar = useCallback(async (opts?: { silencioso?: boolean }) => {
+  const carregar = useCallback(async (opts?: { silencioso?: boolean; forcar?: boolean }) => {
     ultimaBuscaRef.current = Date.now()
+    const identidadeAtual = `${role}|${minhaUnidade}`
+    marcarIdentidadeAtual(identidadeAtual)
+
+    if (opts?.forcar) forcarNovaBusca()
+
+    const doCache = opts?.forcar ? null : lerCache(identidadeAtual, INTERVALO_MINIMO_MS)
+    if (doCache) {
+      setRowsDreTodas(doCache.rowsDreTodas)
+      setRowsAux(doCache.rowsAux)
+      setMetasPerdas(doCache.metasPerdas)
+      setOrcamentos(doCache.orcamentos)
+      setUnidades(doCache.unidades)
+      setError(null)
+      if (!opts?.silencioso) setLoading(false)
+      return
+    }
+
     // Sessão recém-trocada (ex: logout/login na mesma aba, ou o mount inicial
     // logo após o login) — o token pode não estar 100% pronto ainda nesse
     // instante. getSession() garante (renovando se preciso) que a busca sai
@@ -119,67 +220,39 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (!opts?.silencioso) setLoading(true)
     setError(null)
 
-    // Unidades primeiro — pequena e rápida (nunca pagina, nunca teve
-    // problema de timeout), e as buscas pesadas abaixo precisam da lista de
-    // códigos pra paginar por unidade em vez de por OFFSET numérico.
-    const unidadesResult = await supabase.from('unidades').select('*').order('nome')
-    if (unidadesResult.error) {
-      setError(`Unidades: ${unidadesResult.error.message}`)
+    const promessa = pegarOuCriarFetchEmAndamento(identidadeAtual, () => buscarTudo(role, minhaUnidade, identidadeAtual))
+
+    try {
+      const r = await promessa
+      setUnidades(r.unidadesRows)
+
+      const erros: string[] = []
+      if (r.dreR.status === 'fulfilled') setRowsDreTodas(r.dreR.value)
+      else erros.push(`DRE: ${(r.dreR.reason as Error)?.message ?? r.dreR.reason}`)
+
+      if (r.auxR.status === 'fulfilled') setRowsAux(r.auxR.value)
+      else erros.push(`Painel de Perdas: ${(r.auxR.reason as Error)?.message ?? r.auxR.reason}`)
+
+      if (r.metasR.status === 'fulfilled') setMetasPerdas(r.metasR.value)
+      else erros.push(`Metas de Perdas: ${(r.metasR.reason as Error)?.message ?? r.metasR.reason}`)
+
+      if (r.orcamentoR.status === 'fulfilled') setOrcamentos(r.orcamentoR.value)
+      else erros.push(`Orçamento: ${(r.orcamentoR.reason as Error)?.message ?? r.orcamentoR.reason}`)
+
+      if (erros.length > 0) setError(erros.join(' · '))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      liberarFetchEmAndamento(promessa)
       if (!opts?.silencioso) setLoading(false)
-      return
     }
-    const unidadesRows = unidadesResult.data as Unidade[]
-    setUnidades(unidadesRows)
-    const codigosUnidades = unidadesRows.map(u => u.codigo)
+  }, [role, minhaUnidade])
 
-    // Promise.allSettled, não Promise.all: uma busca falhar (estourar
-    // timeout etc) não pode derrubar as outras junto.
-    const [dreR, auxR, metasR, orcamentoR] = await Promise.allSettled([
-      // Sem corte de ano, essa busca (de longe a mais pesada: todas as
-      // unidades × todas as contas × todos os meses × MENSAL/ACUMULADO_ANO ×
-      // negócio, desde o primeiro ano importado) cresce pra sempre e é o
-      // principal motivo do carregamento lento do app — mesmo corte do
-      // Orçamento abaixo (ano atual - 2), já que toda comparação "ano
-      // anterior" do Farol/Ranking/RV não passa disso.
-      fetchPorUnidade<DreLongoRow>(
-        'mv_dre_longo', codigosUnidades, ['negocio', 'ano', 'mes', 'tipo_periodo', 'conta_codigo'],
-        new Date().getFullYear() - 2,
-      ),
-      fetchPorUnidade<PainelPerdasAux>('painel_perdas_aux', codigosUnidades, ['id']),
-      fetchPorUnidade<MetaPerdas>('metas_perdas', codigosUnidades, ['id']),
-      // Sem filtro de ano, essa busca (a única no cache global sem escopo por
-      // ano) puxa TODO o histórico de orçamento já importado — cresce a cada
-      // ano e, com paginação por OFFSET, cada página fica mais lenta que a
-      // anterior; nenhuma tela do app olha além de "ano atual - 2" (ver ANOS
-      // no Farol/RV/Ranking/Reunião), então limita a isso.
-      fetchOrcamentoPaginado((from, to) =>
-        supabase.from('orcamentos').select('*')
-          .in('conta_codigo', CONTAS_ORCAMENTO_USADAS)
-          .gte('ano', new Date().getFullYear() - 2)
-          .range(from, to),
-      ),
-    ])
-
-    const erros: string[] = []
-    if (dreR.status === 'fulfilled') setRowsDreTodas(dreR.value)
-    else erros.push(`DRE: ${(dreR.reason as Error)?.message ?? dreR.reason}`)
-
-    if (auxR.status === 'fulfilled') setRowsAux(auxR.value)
-    else erros.push(`Painel de Perdas: ${(auxR.reason as Error)?.message ?? auxR.reason}`)
-
-    if (metasR.status === 'fulfilled') setMetasPerdas(metasR.value)
-    else erros.push(`Metas de Perdas: ${(metasR.reason as Error)?.message ?? metasR.reason}`)
-
-    if (orcamentoR.status === 'fulfilled') setOrcamentos(orcamentoR.value)
-    else erros.push(`Orçamento: ${(orcamentoR.reason as Error)?.message ?? orcamentoR.reason}`)
-
-    if (erros.length > 0) setError(erros.join(' · '))
-    if (!opts?.silencioso) setLoading(false)
-  }, [])
+  const revalidar = useCallback(() => carregar({ forcar: true }), [carregar])
 
   const revalidarAposImport = useCallback(async () => {
     await supabase.rpc('refresh_mv_dre_longo')
-    await carregar()
+    await carregar({ forcar: true })
   }, [carregar])
 
   useEffect(() => {
@@ -195,8 +268,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // que a última busca não tenha sido muito recente — evita repetir a busca
   // toda vez que alguém só troca de aba rapidinho.
   useEffect(() => {
-    const INTERVALO_MINIMO_MS = 10 * 60 * 1000
-
     function talvezRevalidar() {
       if (document.visibilityState !== 'visible') return
       if (Date.now() - ultimaBuscaRef.current < INTERVALO_MINIMO_MS) return
@@ -227,7 +298,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <DataContext.Provider
-      value={{ rowsDreTodas, rowsAux, metasPerdas, orcamentos, unidades, loading, error, revalidar: carregar, revalidarAposImport }}
+      value={{ rowsDreTodas, rowsAux, metasPerdas, orcamentos, unidades, loading, error, revalidar, revalidarAposImport }}
     >
       {children}
     </DataContext.Provider>

@@ -572,6 +572,7 @@ export function PacoteDeGenteDetalhado({
         unidade={unidade}
         negocio={negocio}
         orcamentoAno={orcamentoAno}
+        rowsAno={rowsAno}
       />
 
       <Separador titulo="SEGURANÇA" />
@@ -597,6 +598,7 @@ export function PacoteDeGenteDetalhado({
         unidade={unidade}
         negocio={negocio}
         orcamentoAno={orcamentoAno}
+        rowsAno={rowsAno}
       />
 
       <Separador titulo="ENCARGOS" />
@@ -616,6 +618,7 @@ export function PacoteDeGenteDetalhado({
         unidade={unidade}
         negocio={negocio}
         orcamentoAno={orcamentoAno}
+        rowsAno={rowsAno}
       />
       <AcompanhamentoConta
         rowsAno={rowsAno}
@@ -660,6 +663,7 @@ export function PacoteDeGenteDetalhado({
         unidade={unidade}
         negocio={negocio}
         orcamentoAno={orcamentoAno}
+        rowsAno={rowsAno}
       />
     </div>
   )

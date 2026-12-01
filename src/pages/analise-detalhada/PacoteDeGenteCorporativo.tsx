@@ -9,13 +9,12 @@ import { TableCard } from '@/components/ui/table-card'
 import { cn, formatCurrencyInteiro, formatInteiroPtBr, formatPercent } from '@/lib/utils'
 import { MES_ABREV } from '@/components/farol/chart-shared'
 import { normalizarParaCalculo, somaReal, somaRealComSinal } from '@/lib/farol-calculations'
-import { buscarOrcadoRs } from '@/lib/orcamento-farol'
 import { somaDif } from '@/lib/painel-perdas-calculations'
 import { useContas } from '@/hooks/useContas'
 import { PACOTES } from '@/lib/constants'
 import { corGapRs, type GrupoAberturaConta, MESES_12, Separador, somaRemunerado, TabelaAberturaConta } from '@/pages/sdg/abertura-conta-shared'
 import {
-  baseDe, calcularComparativoPorUnidade, desvioDe, desvioPercentDe, percentualDeReceita, somarLinhas,
+  baseDe, calcularComparativoPorUnidade, desvioDe, desvioPercentDe, orcadoReconstruidoMes, percentualDeReceita, somarLinhas,
   type ChavePacoteGente, type LinhaComparativoUnidade, type TipoBase,
 } from '@/lib/pacote-gente-corporativo'
 import type { DreLongoRow, OrcamentoLinha, Unidade } from '@/types'
@@ -247,7 +246,7 @@ type ColunaComparativo = 'base' | 'realizado' | 'desvioRs' | 'desvioPercent'
  * pacote, sem precisar de duas tabelas.
  */
 function TabelaComparativoUnidades({
-  linhas, titulo, subtitulo, baseInicial = 'orcado', tipoBase: tipoBaseControlado, onTipoBaseChange,
+  linhas, titulo, subtitulo, baseInicial = 'orcado', tipoBase: tipoBaseControlado, onTipoBaseChange, extraAcoes,
 }: {
   linhas: LinhaComparativoUnidade[]
   titulo: string
@@ -257,6 +256,8 @@ function TabelaComparativoUnidades({
   /** Quando informado junto com `onTipoBaseChange`, o toggle Orçado/Remunerado passa a ser controlado pelo pai — usado quando outra peça da seção (ex: a tabela mensal de desvio por unidade) precisa saber/mudar a mesma base selecionada aqui. Sem isso, o toggle gerencia seu próprio estado (`baseInicial`). */
   tipoBase?: TipoBase
   onTipoBaseChange?: (v: TipoBase) => void
+  /** Toggle extra (ex: M/YTD) pra render no mesmo cabeçalho, ao lado do toggle Orçado/Remunerado — em vez de um elemento solto acima da tabela. */
+  extraAcoes?: ReactNode
 }) {
   const [tipoBaseInterno, setTipoBaseInterno] = useState<TipoBase>(baseInicial)
   const tipoBase = tipoBaseControlado ?? tipoBaseInterno
@@ -293,7 +294,12 @@ function TabelaComparativoUnidades({
     <TableCard
       titulo={titulo}
       subtitulo={subtitulo}
-      acoes={<PillToggle opcoes={OPCOES_BASE} value={tipoBase} onChange={setTipoBase} />}
+      acoes={(
+        <div className="flex items-center gap-3">
+          {extraAcoes}
+          <PillToggle opcoes={OPCOES_BASE} value={tipoBase} onChange={setTipoBase} />
+        </div>
+      )}
     >
       <Table>
         <TableHeader>
@@ -603,24 +609,27 @@ function TabelaMensalContaPorUnidade({
  * (`PacoteDeGenteDetalhado.tsx`), só que fixa na unidade AMBEV (cujo DRE já É
  * o consolidado de todas as unidades — não é soma calculada aqui, é a própria
  * linha do GInfo), pra dar o acompanhamento mês a mês que os 3 cards (sempre
- * "foto" do mês/acumulado selecionado) não mostram.
+ * "foto" do mês/acumulado selecionado) não mostram. Toggle Orçado/Remunerado
+ * (mesmo `TipoBase`/`OPCOES_BASE` de `TabelaComparativoUnidades`, flag inicial
+ * sempre Orçado) escolhe a base do Gap — antes era sempre Remunerado × Realizado.
  */
 function TabelaMensalPacoteGenteAmbev({
-  rowsAmbevAno, orcamentosAmbevAno, negocio, ano, mes,
+  rowsAmbevAno, orcamentosAmbevAno, ano, mes,
 }: {
   rowsAmbevAno: DreLongoRow[]
   orcamentosAmbevAno: OrcamentoLinha[]
-  negocio: string
   ano: number
   mes: number
 }) {
   const prefixos = PACOTES['159'].prefixos
+  const [tipoBase, setTipoBase] = useState<TipoBase>('orcado')
 
   const serie = useMemo(() => {
     let acumuladoOrcado = 0
     let acumuladoRemunerado = 0
     let acumuladoRealizado = 0
     let acumuladoRealizadoComSinal = 0
+    let acumuladoBase = 0
     return MESES_12.map(m => {
       const rowsMes = rowsAmbevAno.filter(r => r.tipo_periodo === 'MENSAL' && r.mes === m)
       const calc = rowsMes.length > 0 ? normalizarParaCalculo(rowsMes) : null
@@ -631,11 +640,14 @@ function TabelaMensalPacoteGenteAmbev({
       if (remunerado !== null) acumuladoRemunerado += remunerado
       if (realizado !== null) acumuladoRealizado += realizado
       if (realizadoComSinal !== null) acumuladoRealizadoComSinal += realizadoComSinal
-      // remunerado + realizadoComSinal, não `- realizado` (magnitude) — ver comentário em `comPercentualEDelta` (abertura-conta-shared.tsx).
-      const gap = remunerado !== null && realizadoComSinal !== null ? remunerado + realizadoComSinal : null
 
-      const orcado = buscarOrcadoRs(orcamentosAmbevAno, { unidade: 'AMBEV', negocio, ano, codigo: '159', mes: m })
+      const orcado = orcadoReconstruidoMes(rowsAmbevAno, orcamentosAmbevAno, { unidade: 'AMBEV', ano, codigo: '159' }, m)
       if (orcado !== null) acumuladoOrcado += orcado
+
+      const base = tipoBase === 'orcado' ? orcado : remunerado
+      if (base !== null) acumuladoBase += base
+      // base + realizadoComSinal, não `- realizado` (magnitude) — ver comentário em `comPercentualEDelta` (abertura-conta-shared.tsx).
+      const gap = base !== null && realizadoComSinal !== null ? base + realizadoComSinal : null
 
       return {
         mes: m, orcado, remunerado, realizado, realizadoComSinal, gap,
@@ -643,17 +655,19 @@ function TabelaMensalPacoteGenteAmbev({
         acumuladoRemunerado: remunerado !== null ? acumuladoRemunerado : null,
         acumuladoRealizado: realizado !== null ? acumuladoRealizado : null,
         acumuladoRealizadoComSinal: realizadoComSinal !== null ? acumuladoRealizadoComSinal : null,
-        acumuladoGap: gap !== null ? acumuladoRemunerado + acumuladoRealizadoComSinal : null,
+        acumuladoGap: gap !== null ? acumuladoBase + acumuladoRealizadoComSinal : null,
       }
     })
-  }, [rowsAmbevAno, orcamentosAmbevAno, negocio, ano, prefixos])
+  }, [rowsAmbevAno, orcamentosAmbevAno, ano, prefixos, tipoBase])
 
   const linhaMesSel = serie[mes - 1]
+  const rotuloBase = tipoBase === 'orcado' ? 'Orçado' : 'Remunerado'
 
   return (
     <TableCard
       titulo="Pacote de Gente — AMBEV por mês"
-      subtitulo={`Orçamento × Remunerado × Realizado da linha AMBEV (consolidado) — gap (Remunerado − Realizado) · Acumulado soma Jan até ${MES_ABREV[mes]}`}
+      subtitulo={`Orçamento × Remunerado × Realizado da linha AMBEV (consolidado) — gap (${rotuloBase} − Realizado) · Acumulado soma Jan até ${MES_ABREV[mes]}`}
+      acoes={<PillToggle opcoes={OPCOES_BASE} value={tipoBase} onChange={setTipoBase} />}
     >
       <Table>
         <TableHeader>
@@ -874,8 +888,8 @@ function SecaoAberturaContaAmbev({ rowsFiltrado, orcamentosFiltrado, unidades, n
   return (
     <>
       <Separador titulo="ANÁLISE POR CONTA — AMBEV" />
-      <p className="text-xs text-muted-foreground">Clique numa linha das tabelas abaixo pra ver quais unidades mais impactaram aquela conta.</p>
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">Clique numa linha das tabelas abaixo pra ver quais unidades mais impactaram aquela conta.</p>
         <PillToggle opcoes={OPCOES_SEGMENTO_OPERACIONAL_ADM} value={segmento} onChange={setSegmento} />
       </div>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -896,6 +910,7 @@ function SecaoAberturaContaAmbev({ rowsFiltrado, orcamentosFiltrado, unidades, n
           unidade="AMBEV"
           negocio={negocio}
           orcamentoAno={orcamentosFiltrado}
+          rowsAno={rowsAmbevAno}
           onClickLinha={setRotuloSelecionado}
         />
         <TabelaAberturaConta
@@ -915,6 +930,7 @@ function SecaoAberturaContaAmbev({ rowsFiltrado, orcamentosFiltrado, unidades, n
           unidade="AMBEV"
           negocio={negocio}
           orcamentoAno={orcamentosFiltrado}
+          rowsAno={rowsAmbevAno}
           onClickLinha={setRotuloSelecionado}
         />
       </div>
@@ -1363,6 +1379,10 @@ export function PacoteDeGenteCorporativo({ rowsTodasUnidades, orcamentosTodasUni
     () => linhasIsoladas(linhasPacoteGente, linhasPacoteGenteMesAnterior, mes === 1),
     [linhasPacoteGente, linhasPacoteGenteMesAnterior, mes],
   )
+  // Toggle M/YTD só da tabela "Pacote de Gente por unidade" — `linhasPacoteGente`
+  // já vem acumulada Jan→mês (YTD); `linhasPacoteGenteDoMes` isola só o mês
+  // selecionado (M). Mesma convenção `{M<mes>, YTD}` de `abertura-conta-shared.tsx`.
+  const [periodoTabelaUnidade, setPeriodoTabelaUnidade] = useState<'mensal' | 'ytd'>('mensal')
 
   const linhaAmbev = useMemo(
     () => calcularComparativoPorUnidade('159', rowsFiltrado, orcamentosFiltrado, [UNIDADE_AMBEV], ano, mes)[0],
@@ -1388,13 +1408,22 @@ export function PacoteDeGenteCorporativo({ rowsTodasUnidades, orcamentosTodasUni
       />
 
       <TabelaMensalPacoteGenteAmbev
-        rowsAmbevAno={rowsAmbevAno} orcamentosAmbevAno={orcamentosAmbevAno} negocio={negocio} ano={ano} mes={mes}
+        rowsAmbevAno={rowsAmbevAno} orcamentosAmbevAno={orcamentosAmbevAno} ano={ano} mes={mes}
       />
 
       <TabelaComparativoUnidades
-        linhas={linhasPacoteGenteDoMes}
+        linhas={periodoTabelaUnidade === 'mensal' ? linhasPacoteGenteDoMes : linhasPacoteGente}
         titulo="Pacote de Gente por unidade"
-        subtitulo={`Orçado/Remunerado × Realizado — resultado de ${MES_ABREV[mes]}/${ano} · clique numa coluna pra ordenar`}
+        subtitulo={periodoTabelaUnidade === 'mensal'
+          ? `Orçado/Remunerado × Realizado — resultado de ${MES_ABREV[mes]}/${ano} · clique numa coluna pra ordenar`
+          : `Orçado/Remunerado × Realizado — acumulado Jan até ${MES_ABREV[mes]}/${ano} · clique numa coluna pra ordenar`}
+        extraAcoes={(
+          <PillToggle
+            opcoes={[{ value: 'mensal', label: `M${mes}` }, { value: 'ytd', label: 'YTD' }] as const}
+            value={periodoTabelaUnidade}
+            onChange={setPeriodoTabelaUnidade}
+          />
+        )}
       />
 
       <SecaoAberturaContaAmbev

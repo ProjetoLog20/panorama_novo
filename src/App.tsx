@@ -9,7 +9,6 @@ import { FarolDeMetasPage } from '@/pages/FarolDeMetasPage'
 import { FarolGerentesPage } from '@/pages/FarolGerentesPage'
 import { AnalisePorContaPage } from '@/pages/AnalisePorContaPage'
 import { AnaliseDetalhadaPage } from '@/pages/AnaliseDetalhadaPage'
-import { AnaliseDetalhadaPacoteDeGentePage } from '@/pages/AnaliseDetalhadaPacoteDeGentePage'
 import { AnaliseDetalhadaPacoteDeFrotaPage } from '@/pages/AnaliseDetalhadaPacoteDeFrotaPage'
 import { RankingPage } from '@/pages/RankingPage'
 import { MetasPage } from '@/pages/MetasPage'
@@ -152,7 +151,10 @@ export default function App() {
               >
                 <Route index element={<AnaliseDetalhadaPage />} />
                 <Route path="conta" element={<AnalisePorContaPage />} />
-                <Route path="pacote-de-gente" element={<AnaliseDetalhadaPacoteDeGentePage />} />
+                {/* Pacote de Gente saiu daqui e virou a sub-aba "Detalhado"/"Corporativo"
+                    dentro de Farol de Metas > Pacote de Gente — redirect pra quem tinha
+                    o link antigo salvo. */}
+                <Route path="pacote-de-gente" element={<Navigate to="/farol-metas" replace />} />
                 <Route path="pacote-de-frota" element={<AnaliseDetalhadaPacoteDeFrotaPage />} />
               </Route>
               <Route path="ranking" element={<RankingPage />} />

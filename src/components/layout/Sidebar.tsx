@@ -33,7 +33,6 @@ const navItems: NavItem[] = [
     to: '/analise-detalhada', icon: LineChart, label: 'Análise Detalhada',
     children: [
       { to: '/analise-detalhada/conta', label: 'Análise por Conta' },
-      { to: '/analise-detalhada/pacote-de-gente', label: 'Pacote de Gente' },
       { to: '/analise-detalhada/pacote-de-frota', label: 'Pacote de Frota' },
     ],
   },

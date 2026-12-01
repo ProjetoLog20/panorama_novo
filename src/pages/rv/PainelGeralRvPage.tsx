@@ -14,7 +14,9 @@ import { useAuth } from '@/context/AuthContext'
 import { useUnidades } from '@/hooks/useUnidades'
 import { useCopiarComoImagem } from '@/hooks/useCopiarComoImagem'
 import { useFinanceiroDreAjustes } from '@/hooks/useFinanceiroDreAjustes'
+import { useRvLiderancas } from '@/hooks/useRvLiderancas'
 import { useRvApuracao, MESES_NOMES, fmtPeso, fmtValor, type LinhaApuracao } from '@/hooks/useRvApuracao'
+import type { RvLideranca } from '@/types'
 import { RV_GENTE_DRE, RV_FINANCEIRO_DRE, RV_FROTA_DRE, RV_SEGURANCA_DRE } from '@/lib/constants'
 import { ehSetorRh, ehSetorFinanceiro, ehSetorFrota, ehSetorSeguranca, ehSetorDistribuicao, ehSetorArmazem, ehSetorEmpurrada } from '@/lib/rv-gente'
 
@@ -159,8 +161,28 @@ const TabelaApuracao = forwardRef<HTMLDivElement, {
  * só que filtrada pra uma unidade só, com um Ano/Mês compartilhado entre
  * todos os setores. Admin ganha um seletor pra pré-visualizar qualquer
  * unidade; usuário de unidade fica travado na própria.
+ *
+ * `rv_liderancas` é buscado uma vez aqui fora (`useRvLiderancas`) e repassado
+ * pros 7 `useRvApuracao` de baixo (um por setor) — sem isso, cada um buscava
+ * essa mesma tabela sozinho, 7 vezes seguidas a cada carregamento da página.
+ * Só monta o conteúdo (que já chama os 7 hooks) depois que essa busca volta,
+ * pra nenhum deles começar com uma lista vazia e ter que refazer o cálculo
+ * quando o dado real chegar.
  */
 export function PainelGeralRvPage() {
+  const { liderancas, loading: carregandoLiderancas } = useRvLiderancas()
+  if (carregandoLiderancas) {
+    return (
+      <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Carregando...
+      </div>
+    )
+  }
+  return <PainelGeralRvConteudo liderancas={liderancas} />
+}
+
+function PainelGeralRvConteudo({ liderancas }: { liderancas: RvLideranca[] }) {
   const { role, unidade: minhaUnidade, rvNegocio } = useAuth()
   const { unidades } = useUnidades()
   const [aba, setAba] = useState<AbaPainelGeral>('setor')
@@ -187,38 +209,38 @@ export function PainelGeralRvPage() {
 
   const gente = useRvApuracao({
     setorLabel: 'RH', ehDoSetor: ehSetorRh, indicadoresDre: RV_GENTE_DRE, tabelaPesos: 'rv_gente_pesos_dre', incluirIndicadoresBi: true,
-    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const financeiro = useRvApuracao({
     setorLabel: 'FINANCEIRO', ehDoSetor: ehSetorFinanceiro, indicadoresDre: RV_FINANCEIRO_DRE, tabelaPesos: 'rv_financeiro_pesos_dre', valesPerdasTabela: 'rv_vales_financeiro_meta',
     ajustesFinanceiro,
-    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const frota = useRvApuracao({
     setorLabel: 'FROTA', ehDoSetor: ehSetorFrota, indicadoresDre: RV_FROTA_DRE, tabelaPesos: 'rv_frota_pesos_dre', incluirDescontoCivf: true, incluirDescontoStressTest: true, incluirFrotaT1: true,
-    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const seguranca = useRvApuracao({
     setorLabel: 'SEGURANÇA', ehDoSetor: ehSetorSeguranca, indicadoresDre: RV_SEGURANCA_DRE, tabelaPesos: 'rv_seguranca_pesos_dre',
     incluirDtoT2: true, incluirDtoT1: true, incluirGsd: true, incluirLogon: true, incluirExcessoVelocidade: true, incluirFai: true, incluirTri: true,
-    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const distribuicao = useRvApuracao({
     setorLabel: 'DISTRIBUIÇÃO', ehDoSetor: ehSetorDistribuicao,
     indisponibilidadeTabela: 'rv_indisponibilidade_meta', incluirPacoteGenteDu: true, valesPerdasTabela: 'rv_vales_distribuicao_meta', incluirLogonDu: true, incluirDevolucao: true, incluirPresenteismoDu: true,
-    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const armazem = useRvApuracao({
     setorLabel: 'ARMAZÉM', ehDoSetor: ehSetorArmazem,
     incluirArmazemEfc: true, incluirArmazemTmaT2: true, incluirArmazemPresenteismoAlT2: true, incluirArmazemRefugo: true,
     incluirArmazemTmaT1: true, incluirArmazemDisponibilidadeGenteT1: true, incluirArmazemPresenteismoAlT1: true, incluirArmazemQuebras: true,
-    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const empurrada = useRvApuracao({
     setorLabel: 'EMPURRADA', ehDoSetor: ehSetorEmpurrada,
     indisponibilidadeTabela: 'rv_empurrada_indisponibilidade_meta', incluirAvariaTransporte: true,
     incluirGty: true, incluirTmv: true, incluirTempoRendicao: true,
-    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    filtrarUnidade: unidadeSel, filtrarNegocio: rvNegocio ?? undefined, anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
 
   const setores = useMemo(() => [

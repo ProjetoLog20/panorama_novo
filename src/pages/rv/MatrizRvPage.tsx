@@ -14,10 +14,12 @@ import { TableCard, tableCardActionClass } from '@/components/ui/table-card'
 import { cn } from '@/lib/utils'
 import { useUnidades } from '@/hooks/useUnidades'
 import { useFinanceiroDreAjustes } from '@/hooks/useFinanceiroDreAjustes'
+import { useRvLiderancas } from '@/hooks/useRvLiderancas'
 import { useRvApuracao, MESES_NOMES, fmtValor } from '@/hooks/useRvApuracao'
 import { RV_GENTE_DRE, RV_FINANCEIRO_DRE, RV_FROTA_DRE, RV_SEGURANCA_DRE } from '@/lib/constants'
 import { ehSetorRh, ehSetorFinanceiro, ehSetorFrota, ehSetorSeguranca, ehSetorDistribuicao, ehSetorArmazem, ehSetorEmpurrada } from '@/lib/rv-gente'
 import { resolverUnidade } from '@/lib/unidade-resolver'
+import type { RvLideranca } from '@/types'
 
 interface LinhaMatriz {
   matricula: string
@@ -54,8 +56,26 @@ function exportarExcel(linhas: LinhaMatriz[], mes: string, ano: string) {
  * de uma vez, sem entrar setor por setor. Reaproveita `useRvApuracao` (mesma
  * lógica de cálculo das páginas por setor e do Painel Geral), sem
  * `filtrarUnidade` — traz todas as unidades.
+ *
+ * `rv_liderancas` é buscado uma vez aqui fora (`useRvLiderancas`) e repassado
+ * pros 7 `useRvApuracao` de baixo — mesmo motivo do Painel Geral da RV
+ * (`PainelGeralRvPage.tsx`): sem isso, cada um buscava essa mesma tabela
+ * sozinho, 7 vezes seguidas a cada carregamento da página.
  */
 export function MatrizRvPage() {
+  const { liderancas, loading: carregandoLiderancas } = useRvLiderancas()
+  if (carregandoLiderancas) {
+    return (
+      <div className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Carregando...
+      </div>
+    )
+  }
+  return <MatrizRvConteudo liderancas={liderancas} />
+}
+
+function MatrizRvConteudo({ liderancas }: { liderancas: RvLideranca[] }) {
   const { unidades } = useUnidades()
 
   const [verAno, setVerAno] = useState('')
@@ -68,38 +88,38 @@ export function MatrizRvPage() {
 
   const gente = useRvApuracao({
     setorLabel: 'RH', ehDoSetor: ehSetorRh, indicadoresDre: RV_GENTE_DRE, tabelaPesos: 'rv_gente_pesos_dre', incluirIndicadoresBi: true,
-    anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const financeiro = useRvApuracao({
     setorLabel: 'FINANCEIRO', ehDoSetor: ehSetorFinanceiro, indicadoresDre: RV_FINANCEIRO_DRE, tabelaPesos: 'rv_financeiro_pesos_dre', valesPerdasTabela: 'rv_vales_financeiro_meta',
     ajustesFinanceiro,
-    anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const frota = useRvApuracao({
     setorLabel: 'FROTA', ehDoSetor: ehSetorFrota, indicadoresDre: RV_FROTA_DRE, tabelaPesos: 'rv_frota_pesos_dre', incluirDescontoCivf: true, incluirDescontoStressTest: true, incluirFrotaT1: true,
-    anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const seguranca = useRvApuracao({
     setorLabel: 'SEGURANÇA', ehDoSetor: ehSetorSeguranca, indicadoresDre: RV_SEGURANCA_DRE, tabelaPesos: 'rv_seguranca_pesos_dre',
     incluirDtoT2: true, incluirDtoT1: true, incluirGsd: true, incluirLogon: true, incluirExcessoVelocidade: true, incluirFai: true, incluirTri: true,
-    anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const distribuicao = useRvApuracao({
     setorLabel: 'DISTRIBUIÇÃO', ehDoSetor: ehSetorDistribuicao,
     indisponibilidadeTabela: 'rv_indisponibilidade_meta', incluirPacoteGenteDu: true, valesPerdasTabela: 'rv_vales_distribuicao_meta', incluirLogonDu: true, incluirDevolucao: true, incluirPresenteismoDu: true,
-    anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const armazem = useRvApuracao({
     setorLabel: 'ARMAZÉM', ehDoSetor: ehSetorArmazem,
     incluirArmazemEfc: true, incluirArmazemTmaT2: true, incluirArmazemPresenteismoAlT2: true, incluirArmazemRefugo: true,
     incluirArmazemTmaT1: true, incluirArmazemDisponibilidadeGenteT1: true, incluirArmazemPresenteismoAlT1: true, incluirArmazemQuebras: true,
-    anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
   const empurrada = useRvApuracao({
     setorLabel: 'EMPURRADA', ehDoSetor: ehSetorEmpurrada,
     indisponibilidadeTabela: 'rv_empurrada_indisponibilidade_meta', incluirAvariaTransporte: true,
     incluirGty: true, incluirTmv: true, incluirTempoRendicao: true,
-    anoForcado: verAno || undefined, mesForcado: verMes || undefined,
+    anoForcado: verAno || undefined, mesForcado: verMes || undefined, liderancasPreCarregadas: liderancas,
   })
 
   const setores = useMemo(() => [

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
+import { limparCacheGlobalDoDataProvider } from '@/lib/data-provider-cache'
 import type { PaginaChave } from '@/lib/permissoes'
 
 interface AuthContextValue {
@@ -85,6 +86,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function signOut() {
+    // Sem isso, logar como outro usuário na mesma aba (sem recarregar a
+    // página) podia reaproveitar o cache global do DataProvider (ver
+    // data-provider-cache.ts) do usuário anterior — inclusive dado de outra
+    // unidade, até a próxima busca de verdade acontecer.
+    limparCacheGlobalDoDataProvider()
     await supabase.auth.signOut()
   }
 

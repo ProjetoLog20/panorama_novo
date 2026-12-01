@@ -187,6 +187,15 @@ export interface RvApuracaoProps {
   anoForcado?: string
   /** Mês forçado de fora — mesma ideia do anoForcado. */
   mesForcado?: string
+  /**
+   * `rv_liderancas` já buscado fora (ver `useRvLiderancas`) — quando
+   * presente, pula o fetch próprio dessa tabela. Usado pelo Painel Geral e
+   * pela Matriz da RV, que montam esse hook 7 vezes (um por setor) pro mesmo
+   * mês — sem isso, cada instância buscava a mesma tabela de novo, 7 vezes.
+   * Páginas que montam o hook uma vez só (RvGentePage etc.) não precisam
+   * passar isso, o hook busca sozinho como sempre.
+   */
+  liderancasPreCarregadas?: RvLideranca[]
 }
 
 export interface UseRvApuracaoResultado {
@@ -215,7 +224,7 @@ export interface UseRvApuracaoResultado {
  * (visão por unidade, agregando vários setores de uma vez).
  */
 export function useRvApuracao({
-  ehDoSetor, indicadoresDre = [], tabelaPesos, incluirIndicadoresBi = false, incluirDtoT2 = false, incluirDtoT1 = false, incluirGsd = false, incluirLogon = false, incluirExcessoVelocidade = false, incluirFai = false, incluirTri = false, indisponibilidadeTabela, valesPerdasTabela, ajustesFinanceiro = [], incluirGty = false, incluirTmv = false, incluirTempoRendicao = false, incluirAvariaTransporte = false, incluirPacoteGenteDu = false, incluirLogonDu = false, incluirDevolucao = false, incluirPresenteismoDu = false, incluirDescontoCivf = false, incluirDescontoStressTest = false, incluirFrotaT1 = false, incluirArmazemEfc = false, incluirArmazemTmaT2 = false, incluirArmazemPresenteismoAlT2 = false, incluirArmazemRefugo = false, incluirArmazemTmaT1 = false, incluirArmazemDisponibilidadeGenteT1 = false, incluirArmazemPresenteismoAlT1 = false, incluirArmazemQuebras = false, filtrarUnidade, filtrarNegocio, anoForcado, mesForcado,
+  ehDoSetor, indicadoresDre = [], tabelaPesos, incluirIndicadoresBi = false, incluirDtoT2 = false, incluirDtoT1 = false, incluirGsd = false, incluirLogon = false, incluirExcessoVelocidade = false, incluirFai = false, incluirTri = false, indisponibilidadeTabela, valesPerdasTabela, ajustesFinanceiro = [], incluirGty = false, incluirTmv = false, incluirTempoRendicao = false, incluirAvariaTransporte = false, incluirPacoteGenteDu = false, incluirLogonDu = false, incluirDevolucao = false, incluirPresenteismoDu = false, incluirDescontoCivf = false, incluirDescontoStressTest = false, incluirFrotaT1 = false, incluirArmazemEfc = false, incluirArmazemTmaT2 = false, incluirArmazemPresenteismoAlT2 = false, incluirArmazemRefugo = false, incluirArmazemTmaT1 = false, incluirArmazemDisponibilidadeGenteT1 = false, incluirArmazemPresenteismoAlT1 = false, incluirArmazemQuebras = false, filtrarUnidade, filtrarNegocio, anoForcado, mesForcado, liderancasPreCarregadas,
 }: RvApuracaoProps): UseRvApuracaoResultado {
   const { toast } = useToast()
   const { unidades } = useUnidades()
@@ -342,7 +351,7 @@ export function useRvApuracao({
       const idsImportados = indicadoresImportados.map(i => i.id)
 
       const [l, p, m, r, rl, ml, rl1, ml1, rg, mg, rlo, mlo, rv, mv, rf, mf, rt, mt, ri, mi, rvd, mvd, rDistBi, mLogonDu, rDevMeta, rPresMeta, rPesosFuncao, rCivf, mCivf, rStressTest, mStressTest, mFrotaAdChecklist, rFrotaAdChecklist, mFrotaAdMilimetragem, rFrotaAdMilimetragem, mFrotaIndispManutencao, rFrotaIndispManutencao, mFrotaDispEmpilhadeira, rFrotaDispEmpilhadeira, rArmBi, mArmEfc, pArmEfc, mArmTmaT2, pArmTmaT2, mArmPresT2, pArmPresT2, mArmRefugo, rArmT1Bi, mArmTmaT1, pArmTmaT1, mArmDispT1, pArmDispT1, mArmPresT1, pArmPresT1, mArmQuebras, mArmT1Quebras, rArmQuebras, rImportados, mGty, mTmv, mRendicao, mAvaria] = await Promise.all([
-        supabase.from('rv_liderancas').select('*'),
+        liderancasPreCarregadas ? Promise.resolve({ data: liderancasPreCarregadas, error: null }) : supabase.from('rv_liderancas').select('*'),
         tabelaPesos ? supabase.from(tabelaPesos).select('*') : Promise.resolve({ data: [], error: null }),
         incluirIndicadoresBi ? supabase.from('metas_gente').select('*') : Promise.resolve({ data: [], error: null }),
         incluirIndicadoresBi ? supabase.from('resultados_gente').select('*') : Promise.resolve({ data: [], error: null }),
@@ -476,7 +485,7 @@ export function useRvApuracao({
       setCarregando(false)
     }
     carregar()
-  }, [tabelaPesos, incluirIndicadoresBi, incluirDtoT2, incluirDtoT1, incluirGsd, incluirLogon, incluirExcessoVelocidade, incluirFai, incluirTri, indisponibilidadeTabela, valesPerdasTabela, incluirGty, incluirTmv, incluirTempoRendicao, incluirAvariaTransporte, incluirPacoteGenteDu, incluirLogonDu, incluirDevolucao, incluirPresenteismoDu, incluirDescontoCivf, incluirDescontoStressTest, incluirFrotaT1, incluirArmazemBi, incluirArmazemEfc, incluirArmazemTmaT2, incluirArmazemPresenteismoAlT2, incluirArmazemRefugo, incluirArmazemT1Bi, incluirArmazemTmaT1, incluirArmazemDisponibilidadeGenteT1, incluirArmazemPresenteismoAlT1, incluirArmazemQuebras]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tabelaPesos, incluirIndicadoresBi, incluirDtoT2, incluirDtoT1, incluirGsd, incluirLogon, incluirExcessoVelocidade, incluirFai, incluirTri, indisponibilidadeTabela, valesPerdasTabela, incluirGty, incluirTmv, incluirTempoRendicao, incluirAvariaTransporte, incluirPacoteGenteDu, incluirLogonDu, incluirDevolucao, incluirPresenteismoDu, incluirDescontoCivf, incluirDescontoStressTest, incluirFrotaT1, incluirArmazemBi, incluirArmazemEfc, incluirArmazemTmaT2, incluirArmazemPresenteismoAlT2, incluirArmazemRefugo, incluirArmazemT1Bi, incluirArmazemTmaT1, incluirArmazemDisponibilidadeGenteT1, incluirArmazemPresenteismoAlT1, incluirArmazemQuebras, liderancasPreCarregadas]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Filtros ─────────────────────────────────────────────────────────────────
   const anosDisponiveis = useMemo(

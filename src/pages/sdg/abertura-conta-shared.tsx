@@ -7,7 +7,7 @@ import {
   normalizarParaCalculo, type Semaforo,
 } from '@/lib/farol-calculations'
 import { buscarMetaOrcamento } from '@/lib/orcamento-farol'
-import { buscarOrcadoContaFilha } from '@/lib/orcamento-conta-filha'
+import { buscarMetaContaFilha, buscarOrcadoContaFilha } from '@/lib/orcamento-conta-filha'
 import {
   COR_META, COR_META_DESTAQUE, COR_NEGATIVO, COR_POSITIVO, MES_ABREV, TickComparativoAcumulado, domainComparativo, getChartColors,
   type BarraComparativo,
@@ -602,8 +602,21 @@ export interface TabelaAberturaContaProps {
   ano: number
   unidade: string
   negocio: string
-  /** Orçamento da unidade/ano selecionado (qualquer negócio — a busca por conta-filha já filtra) — usado pra achar o Orçado de cada conta-filha (ver `buscarOrcadoContaFilha`). */
+  /** Orçamento da unidade/ano selecionado (qualquer negócio — a busca por conta-filha já filtra) — usado pra achar o Orçado de cada conta-filha (ver `buscarOrcadoContaFilha`/`buscarMetaContaFilha`). */
   orcamentoAno: OrcamentoLinha[]
+  /**
+   * Todas as linhas MENSAIS da unidade/negócio selecionado, ano inteiro (sem
+   * filtro de mês) — quando informado, o Orçado de cada conta-filha passa a
+   * ser RECONSTRUÍDO (% orçado × receita realizada do mês, mesma convenção
+   * de `orcadoReconstruidoMes`/`buscarMetaContaFilha`) em vez do R$ congelado
+   * da planilha (`buscarOrcadoContaFilha`) — pedido do usuário: a receita
+   * realizada diverge da orçada, então o congelado mente sobre quanto
+   * "deveria" ter sido gasto no mês. Opcional e sem efeito nos chamadores que
+   * não passam isso (Frota, SDG Gerentes) — escopo combinado só pras telas de
+   * Pacote de Gente (Farol de Metas > Pacote de Gente > Detalhado/Corporativo)
+   * por ora, pra não mudar número em slide de apresentação sem validar antes.
+   */
+  rowsAno?: DreLongoRow[]
   /** Opcional — quando informado, cada linha vira clicável (cursor-pointer + destaque no hover), chamando com `l.codigo` (o código, em modo `codigos`; o rótulo do grupo, em modo `grupos`). Sem efeito nos chamadores que não passam isso (comportamento de antes). */
   onClickLinha?: (codigoOuRotulo: string) => void
 }
@@ -623,7 +636,7 @@ type ColunaAberturaConta = 'realizado' | 'percentualDoCusto' | 'orcado' | 'remun
 
 export function TabelaAberturaConta({
   titulo, codigos, grupos, descricaoContas, calcMes, calcAno, realizadoMaeMes, realizadoMaeAno, rotuloPercentual = '% do Total',
-  linhasDestaque, maxLinhasVisiveis, nomesConta, mes, ano, unidade, negocio, orcamentoAno, onClickLinha,
+  linhasDestaque, maxLinhasVisiveis, nomesConta, mes, ano, unidade, negocio, orcamentoAno, rowsAno, onClickLinha,
 }: TabelaAberturaContaProps) {
   const [periodo, setPeriodo] = useState<'mensal' | 'ytd'>('mensal')
   const [comparativo, setComparativo] = useState<'orcado' | 'remunerado'>('orcado')
@@ -655,6 +668,8 @@ export function TabelaAberturaConta({
 
   // Orçado de cada conta-filha — mensal busca só o mês selecionado, YTD soma
   // Jan até o mês selecionado (mesma régua do `calc` mensal/acumulado acima).
+  // Com `rowsAno` informado, reconstrói (% orçado × receita realizada do
+  // mês) em vez do R$ congelado — ver docstring de `rowsAno` na interface.
   const orcadoPorConta = useMemo(() => {
     const mapa = new Map<string, number>()
     const mesesParaSomar = periodo === 'mensal' ? [mes] : Array.from({ length: mes }, (_, i) => i + 1)
@@ -662,12 +677,19 @@ export function TabelaAberturaConta({
       const codigoStr = String(codigoNum).padStart(3, '0')
       let soma = 0
       for (const m of mesesParaSomar) {
-        soma += buscarOrcadoContaFilha(orcamentoAno, { unidade, negocio, ano, mes: m }, codigoStr) ?? 0
+        if (rowsAno) {
+          const metaPercent = buscarMetaContaFilha(orcamentoAno, { unidade, negocio, ano, mes: m }, codigoStr)
+          const rowsMes = rowsAno.filter(r => r.mes === m && r.tipo_periodo === 'MENSAL')
+          const receitaMes = rowsMes.length > 0 ? calcularReceita(normalizarParaCalculo(rowsMes)) : null
+          soma += metaPercent !== null && receitaMes !== null ? (metaPercent / 100) * receitaMes : 0
+        } else {
+          soma += buscarOrcadoContaFilha(orcamentoAno, { unidade, negocio, ano, mes: m }, codigoStr) ?? 0
+        }
       }
       mapa.set(codigoStr, soma)
     }
     return mapa
-  }, [orcamentoAno, unidade, negocio, ano, mes, periodo, codigosNecessarios])
+  }, [orcamentoAno, unidade, negocio, ano, mes, periodo, codigosNecessarios, rowsAno])
 
   const brutas = useMemo(
     () => grupos ? agruparContasBrutasPorGrupo(calc, grupos, orcadoPorConta) : agruparContasBrutas(calc, codigos ?? [], orcadoPorConta),

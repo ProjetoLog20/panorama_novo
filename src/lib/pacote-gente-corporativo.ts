@@ -62,17 +62,35 @@ function receitaRealizadaMensal(rowsCons: DreLongoRow[], unidade: string, ano: n
 }
 
 /**
- * Orçado em R$ acumulado de Jan até `mes` pra um pacote/unidade — mês a mês,
- * pega o % orçado (`buscarMetaOrcamento`) e multiplica pela receita
- * REALIZADA daquele mês especificamente (não a receita ORÇADA do cenário
- * original da planilha). Mesma convenção que o Farol de Metas > Pacote de
- * Gente já usa pro card "Meta R$" (`BlocoPacote`, `abertura-conta-shared.tsx`
- * — ver o comentário lá: "Meta em R$ NÃO é o `orcado` bruto da planilha...
- * é o % meta multiplicado pela receita REALIZADA do próprio mês") — `buscarOrcadoRs`
+ * Orçado em R$ de UM mês (não acumulado) pra um pacote/unidade — pega o %
+ * orçado (`buscarMetaOrcamento`) e multiplica pela receita REALIZADA daquele
+ * mês especificamente (não a receita ORÇADA do cenário original da
+ * planilha). Mesma convenção que o Farol de Metas > Pacote de Gente já usa
+ * pro card "Meta R$" (`BlocoPacote`, `abertura-conta-shared.tsx` — ver o
+ * comentário lá: "Meta em R$ NÃO é o `orcado` bruto da planilha... é o %
+ * meta multiplicado pela receita REALIZADA do próprio mês") — `buscarOrcadoRs`
  * (o R$ "congelado" direto da planilha) ficaria preso ao cenário de receita
- * orçada original, divergindo desse padrão. Mesma regra de "acumulado fica
- * null quando falta o mês mais recente" de sempre: meses anteriores sem dado
- * só não entram na soma, mas se o PRÓPRIO mês `mes` não tem % orçado ou
+ * orçada original, divergindo desse padrão (e dos cards/tabela "por unidade"
+ * desta mesma página, que usam este método) — exportada pra
+ * `TabelaMensalPacoteGenteAmbev` (`PacoteDeGenteCorporativo.tsx`) usar a
+ * MESMA base mês a mês, em vez do valor congelado.
+ */
+export function orcadoReconstruidoMes(
+  rowsCons: DreLongoRow[],
+  orcamentosCons: OrcamentoLinha[],
+  params: { unidade: string; ano: number; codigo: string },
+  mes: number,
+  indiceSegmento?: number,
+): number | null {
+  const metaPercent = buscarMetaOrcamento(orcamentosCons, { ...params, negocio: 'CONS', mes }, indiceSegmento)
+  const receitaMes = receitaRealizadaMensal(rowsCons, params.unidade, params.ano, mes)
+  return metaPercent !== null && receitaMes !== null ? (metaPercent / 100) * receitaMes : null
+}
+
+/**
+ * Soma `orcadoReconstruidoMes` de Jan até `mes` — mesma regra de "acumulado
+ * fica null quando falta o mês mais recente" de sempre: meses anteriores sem
+ * dado só não entram na soma, mas se o PRÓPRIO mês `mes` não tem % orçado ou
  * receita realizada, o acumulado inteiro vira null.
  */
 function orcadoAcumulado(
@@ -85,9 +103,7 @@ function orcadoAcumulado(
   let soma = 0
   let ultimoMesNull = false
   for (let m = 1; m <= mes; m++) {
-    const metaPercent = buscarMetaOrcamento(orcamentosCons, { ...params, negocio: 'CONS', mes: m }, indiceSegmento)
-    const receitaMes = receitaRealizadaMensal(rowsCons, params.unidade, params.ano, m)
-    const v = metaPercent !== null && receitaMes !== null ? (metaPercent / 100) * receitaMes : null
+    const v = orcadoReconstruidoMes(rowsCons, orcamentosCons, params, m, indiceSegmento)
     if (v !== null) soma += v
     ultimoMesNull = m === mes && v === null
   }

@@ -4,6 +4,7 @@ import { useUnidades } from '@/hooks/useUnidades'
 import { useDreLongoTodasUnidades } from '@/hooks/useDreLongoTodasUnidades'
 import { useOrcamentoTodasUnidades } from '@/hooks/useOrcamentoTodasUnidades'
 import { useMetas } from '@/hooks/useMetas'
+import { supabase } from '@/lib/supabase'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import { MetaCard } from '@/components/farol/MetaCard'
@@ -13,6 +14,8 @@ import { ReducaoCard } from '@/components/farol/ReducaoCard'
 import { ReducaoEvolucaoTable } from '@/components/farol/ReducaoEvolucaoTable'
 import type { LinhaTabelaReducao } from '@/components/farol/ReducaoEvolucaoTable'
 import { FarolFilters, type PeriodoFarol } from '@/components/farol/FarolFilters'
+import { PacoteDeGenteDetalhado } from '@/pages/analise-detalhada/PacoteDeGenteDetalhado'
+import { PacoteDeGenteCorporativo } from '@/pages/analise-detalhada/PacoteDeGenteCorporativo'
 import {
   PACOTES, PACOTES_RESUMO, PACOTES_GENTE, PACOTES_FROTA, PACOTES_SEGURANCA, PACOTES_ADM,
   ESTOURO_ZERO_CARDS, REDUCAO_CUSTOS_CARDS,
@@ -26,7 +29,7 @@ import {
 import type { UnidadeIncremento } from '@/lib/farol-calculations'
 import { buscarMetaOrcamento } from '@/lib/orcamento-farol'
 import { formatCurrencyInteiro } from '@/lib/utils'
-import type { DreLongoRow } from '@/types'
+import type { DreLongoRow, MetaPerdaIndicador } from '@/types'
 
 function unicos<T>(valores: T[]): T[] {
   return Array.from(new Set(valores))
@@ -55,6 +58,10 @@ export function FarolDeMetasPage() {
     () => todasUnidades.filter(u => u.data_entrada && u.codigo !== 'AMBEV'),
     [todasUnidades],
   )
+  // Só pra aba "Corporativo" (admin) dentro de Pacote de Gente — AMBEV é o
+  // consolidado, não uma unidade pra comparar linha a linha (mesma trava de
+  // AnaliseDetalhadaPacoteDeGentePage.tsx, de onde essa aba veio).
+  const unidadesSemAmbev = useMemo(() => unidadesDisponiveis.filter(u => u.codigo !== 'AMBEV'), [unidadesDisponiveis])
   // DRE/Orçamento de todas as unidades, do cache global (`DataContext`) —
   // filtra pela unidade selecionada em memória, em vez de refazer a busca a
   // cada troca de unidade (era `useDreLongo(selUnidade)` +
@@ -110,6 +117,17 @@ export function FarolDeMetasPage() {
 
   const [periodo, setPeriodo] = useState<PeriodoFarol>('mensal')
   const isYtd = periodo === 'ytd'
+
+  // Só pra sub-aba "Detalhado" (vem de AnaliseDetalhadaPacoteDeGentePage.tsx,
+  // que fazia essa mesma busca) — metas de Perdas do ano, usadas só na seção
+  // Vales de `PacoteDeGenteDetalhado`.
+  const [subAbaGente, setSubAbaGente] = useState<'resumo' | 'detalhado' | 'corporativo'>('resumo')
+  const [metasPerdasAno, setMetasPerdasAno] = useState<MetaPerdaIndicador[]>([])
+  useEffect(() => {
+    if (selAno === null) return
+    supabase.from('metas_perdas_indicadores').select('*').eq('ano', selAno)
+      .then(({ data }) => setMetasPerdasAno((data ?? []) as MetaPerdaIndicador[]))
+  }, [selAno])
 
   const mesAcumMax = useMemo(() => {
     const acumRows = rowsAno.filter(r => r.tipo_periodo === 'ACUMULADO_ANO')
@@ -423,21 +441,80 @@ export function FarolDeMetasPage() {
               </div>
             </TabsContent>
 
-            <TabsContent value="gente" className="space-y-6 pt-6">
-              {renderCardsGrid(indicadoresGente)}
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {ESTOURO_ZERO_CARDS.map(card => (
-                  <EstouroZeroCard
-                    key={card.nome}
-                    nome={card.nome}
-                    periodoTexto={periodoTexto}
-                    resultado={calcularEstouroZero(calcBase, card.prefixos)}
-                  />
-                ))}
-              </div>
-              <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl rounded-2xl border border-gray-200/30 dark:border-gray-700/30 shadow-xl shadow-gray-200/20 dark:shadow-black/20 p-4">
-                <IndicadorPainel indicadores={paraPainel(indicadoresGente)} ano={selAno ?? 0} />
-              </div>
+            <TabsContent value="gente" className="pt-6">
+              {/* Cards (Resumo) + a análise detalhada por conta (Salários,
+                  Benefícios, Segurança, Encargos, Vales...) que antes vivia
+                  numa página à parte (Análise Detalhada > Pacote de Gente) —
+                  unificado numa aba só, mesmo filtro de Unidade/Negócio/Ano/
+                  Mês do Farol, pedido do usuário pra não ter 2 telas
+                  redundantes sobre o mesmo assunto. */}
+              <Tabs value={subAbaGente} onValueChange={v => setSubAbaGente(v as typeof subAbaGente)} className="w-full">
+                <TabsList className="mb-6 inline-flex w-full rounded-xl bg-gray-200/70 p-1 dark:bg-gray-700/70 md:w-auto">
+                  <TabsTrigger value="resumo" className="flex-1 rounded-lg transition-all duration-200 data-[state=active]:bg-white data-[state=active]:shadow-md dark:data-[state=active]:bg-gray-800 md:flex-none">
+                    Resumo
+                  </TabsTrigger>
+                  <TabsTrigger value="detalhado" className="flex-1 rounded-lg transition-all duration-200 data-[state=active]:bg-white data-[state=active]:shadow-md dark:data-[state=active]:bg-gray-800 md:flex-none">
+                    Detalhado
+                  </TabsTrigger>
+                  {role === 'admin' && (
+                    <TabsTrigger value="corporativo" className="flex-1 rounded-lg transition-all duration-200 data-[state=active]:bg-white data-[state=active]:shadow-md dark:data-[state=active]:bg-gray-800 md:flex-none">
+                      Corporativo
+                    </TabsTrigger>
+                  )}
+                </TabsList>
+
+                <TabsContent value="resumo" className="space-y-6">
+                  {renderCardsGrid(indicadoresGente)}
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    {ESTOURO_ZERO_CARDS.map(card => (
+                      <EstouroZeroCard
+                        key={card.nome}
+                        nome={card.nome}
+                        periodoTexto={periodoTexto}
+                        resultado={calcularEstouroZero(calcBase, card.prefixos)}
+                      />
+                    ))}
+                  </div>
+                  <div className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-xl rounded-2xl border border-gray-200/30 dark:border-gray-700/30 shadow-xl shadow-gray-200/20 dark:shadow-black/20 p-4">
+                    <IndicadorPainel indicadores={paraPainel(indicadoresGente)} ano={selAno ?? 0} />
+                  </div>
+                </TabsContent>
+
+                <TabsContent value="detalhado">
+                  {selAno === null || selMes === null ? (
+                    <p className="text-sm text-gray-500 dark:text-gray-400">Nenhum DRE importado para esse período ainda.</p>
+                  ) : (
+                    <PacoteDeGenteDetalhado
+                      rowsUnidadeCons={rowsNegocio}
+                      rowsTodosNegocios={rowsUnidade}
+                      orcamentoAno={orcamentoRows}
+                      unidade={selUnidade}
+                      negocio={selNegocio}
+                      ano={selAno}
+                      mes={selMes}
+                      metasPerdasAno={metasPerdasAno}
+                      dataEntradaUnidade={dataEntradaUnidade}
+                    />
+                  )}
+                </TabsContent>
+
+                {role === 'admin' && (
+                  <TabsContent value="corporativo">
+                    {selAno === null || selMes === null ? (
+                      <p className="text-sm text-gray-500 dark:text-gray-400">Nenhum DRE importado para esse período ainda.</p>
+                    ) : (
+                      <PacoteDeGenteCorporativo
+                        rowsTodasUnidades={rowsTodasUnidades}
+                        orcamentosTodasUnidades={orcamentosTodasUnidades}
+                        unidades={unidadesSemAmbev}
+                        negocio={selNegocio}
+                        ano={selAno}
+                        mes={selMes}
+                      />
+                    )}
+                  </TabsContent>
+                )}
+              </Tabs>
             </TabsContent>
 
             <TabsContent value="frota" className="space-y-6 pt-6">

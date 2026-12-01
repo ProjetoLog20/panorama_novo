@@ -139,12 +139,17 @@ export function OrcamentoTab() {
     const ano = Number(anoSemestre)
     setRecalculando(true)
     try {
-      const linhasMensais = await fetchOrcamentoPaginado((from, to) =>
-        supabase.from('orcamentos').select('*')
-          .eq('ano', ano).lte('mes', 12)
-          .in('conta_codigo', CONTAS_ORCAMENTO_USADAS)
-          .order('id', { ascending: true })
-          .range(from, to),
+      const linhasMensais = await fetchOrcamentoPaginado(
+        (from, to) =>
+          supabase.from('orcamentos').select('*')
+            .eq('ano', ano).lte('mes', 12)
+            .in('conta_codigo', CONTAS_ORCAMENTO_USADAS)
+            .order('id', { ascending: true })
+            .range(from, to),
+        () =>
+          supabase.from('orcamentos').select('*', { count: 'exact', head: true })
+            .eq('ano', ano).lte('mes', 12)
+            .in('conta_codigo', CONTAS_ORCAMENTO_USADAS),
       )
       const linhasSemestre = calcularLinhasSemestre(linhasMensais, ano)
       if (linhasSemestre.length === 0) {
@@ -185,11 +190,15 @@ export function OrcamentoTab() {
     if (!verUnidade) return
     setCarregandoView(true)
     try {
-      const linhas = await fetchOrcamentoPaginado((from, to) =>
-        supabase.from('orcamentos').select('*')
-          .eq('unidade', verUnidade).eq('negocio', verNegocio).eq('ano', Number(verAno))
-          .order('id', { ascending: true })
-          .range(from, to),
+      const linhas = await fetchOrcamentoPaginado(
+        (from, to) =>
+          supabase.from('orcamentos').select('*')
+            .eq('unidade', verUnidade).eq('negocio', verNegocio).eq('ano', Number(verAno))
+            .order('id', { ascending: true })
+            .range(from, to),
+        () =>
+          supabase.from('orcamentos').select('*', { count: 'exact', head: true })
+            .eq('unidade', verUnidade).eq('negocio', verNegocio).eq('ano', Number(verAno)),
       )
       setLinhasView(linhas)
     } catch (err) {

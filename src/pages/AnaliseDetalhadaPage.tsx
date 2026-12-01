@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ChevronRight, LineChart, Users } from 'lucide-react'
+import { ChevronRight, LineChart } from 'lucide-react'
 
 interface SubpaginaCard {
   to: string
@@ -9,6 +9,11 @@ interface SubpaginaCard {
   corIcone: string
 }
 
+/**
+ * Pacote de Gente saiu daqui — virou a sub-aba "Detalhado"/"Corporativo"
+ * dentro de Farol de Metas > Pacote de Gente (menos uma tela redundante com
+ * os cards que já viviam lá).
+ */
 const SUBPAGINAS: SubpaginaCard[] = [
   {
     to: '/analise-detalhada/conta',
@@ -16,13 +21,6 @@ const SUBPAGINAS: SubpaginaCard[] = [
     descricao: 'Visão de uma conta do DRE por vez — evolução mensal, comparativo ano vs ano, abertura de contas e comparativo por unidade.',
     icone: <LineChart className="h-6 w-6 text-blue-500" />,
     corIcone: 'bg-blue-500/10',
-  },
-  {
-    to: '/analise-detalhada/pacote-de-gente',
-    titulo: 'Pacote de Gente',
-    descricao: 'Cards, gráfico mensal, comparativo de acumulado e tabela do Pacote de Gente — Salários, Benefícios, Segurança, Encargos e Vales.',
-    icone: <Users className="h-6 w-6 text-emerald-500" />,
-    corIcone: 'bg-emerald-500/10',
   },
 ]
 
