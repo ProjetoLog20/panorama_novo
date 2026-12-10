@@ -7,6 +7,7 @@ import { useUnidades } from '@/hooks/useUnidades'
 import { useContas } from '@/hooks/useContas'
 import { parseDreXlsx, type ParseDreResult } from '@/lib/dre-xlsx-parser'
 import { parseDreFilename, type DreFilenameInfo } from '@/lib/dre-filename-parser'
+import { resolverUnidadeFlexivel } from '@/lib/unidade-resolver'
 import { detectarAlteracoes, mesesParaComparar } from '@/lib/dre-diff-detector'
 import { PastaDropzone } from '@/components/importacao/PastaDropzone'
 import { ResolverUnidadesPanel } from '@/components/importacao/ResolverUnidadesPanel'
@@ -35,6 +36,14 @@ interface ArquivoProcessado {
   ano: number
   parsed: ParseDreResult
   alteracoes: Omit<AlteracaoRetroativa, 'id' | 'importacao_id'>[]
+  /**
+   * Texto da unidade encontrado DENTRO do arquivo (linha "UNIDADES
+   * SELECIONADAS") quando ele não bate com a unidade que o NOME do arquivo
+   * indica (`unidadeCodigo`) — ex: automação renomeou o arquivo como
+   * "SALVADOR" mas o conteúdo é da Aracaju. undefined quando bate (ou quando
+   * o arquivo não tem essa linha pra conferir).
+   */
+  unidadeDivergente?: string
 }
 
 function unicos<T>(valores: T[]): T[] {
@@ -136,6 +145,21 @@ export function ImportacaoDrePage() {
       setProgressoLabel(`Analisando arquivo ${i + 1} de ${comUnidade.length}...`)
       try {
         const parsed = await parseDreXlsx(file)
+
+        // Confere a unidade que o GInfo escreveu DENTRO do arquivo ("UNIDADES
+        // SELECIONADAS: ...") contra a unidade que o NOME do arquivo indica —
+        // pega o caso de a automação de download ter renomeado o arquivo
+        // errado (nome diz uma unidade, conteúdo é de outra). `undefined`
+        // quando bate ou quando o arquivo não tem essa linha (não dá pra
+        // conferir, não bloqueia por falta de informação).
+        let unidadeDivergente: string | undefined
+        if (parsed.unidadeNoArquivo) {
+          const unidadeDoArquivo = resolverUnidadeFlexivel(parsed.unidadeNoArquivo, unidadesState)
+          if (!unidadeDoArquivo || unidadeDoArquivo.codigo !== unidade.codigo) {
+            unidadeDivergente = parsed.unidadeNoArquivo
+          }
+        }
+
         const chave = `${unidade.codigo}|${info.negocio}|${info.ano}`
         const mapaAtual = estadoPorCombo.get(chave)!
 
@@ -150,7 +174,7 @@ export function ImportacaoDrePage() {
           mapaAtual.set(linha.conta_codigo, { ...atual, ...linha.campos })
         }
 
-        processados.push({ file, unidadeCodigo: unidade.codigo, negocio: info.negocio, ano: info.ano, parsed, alteracoes: alteracoesArquivo })
+        processados.push({ file, unidadeCodigo: unidade.codigo, negocio: info.negocio, ano: info.ano, parsed, alteracoes: alteracoesArquivo, unidadeDivergente })
       } catch (err) {
         toast({ title: `Erro ao ler ${file.name}`, description: String(err), variant: 'destructive' })
       }
@@ -163,6 +187,13 @@ export function ImportacaoDrePage() {
 
   async function handleImportar() {
     if (!user) return
+    // Segunda trava (a primeira é o botão desabilitado na tela de preview) —
+    // nunca deixa um arquivo com unidade divergente chegar no banco, mesmo
+    // que a tela de preview seja contornada de alguma forma.
+    if (arquivosProcessados.some(ap => ap.unidadeDivergente !== undefined)) {
+      toast({ title: 'Importação bloqueada', description: 'Tem arquivo com unidade divergente — corrija antes de importar.', variant: 'destructive' })
+      return
+    }
     setStage('importando')
     setProgresso(0)
 
@@ -266,6 +297,13 @@ export function ImportacaoDrePage() {
       .sort((a, b) => a.codigo.localeCompare(b.codigo))
   }, [arquivosProcessados, contas, loadingContas])
 
+  // Arquivos onde a unidade escrita DENTRO do Excel não bate com a unidade
+  // que o nome do arquivo indica — ver `unidadeDivergente` (handleAnalisar).
+  const arquivosDivergentes = useMemo(
+    () => arquivosProcessados.filter(ap => ap.unidadeDivergente !== undefined),
+    [arquivosProcessados],
+  )
+
   if (stage === 'done' && resumo) {
     return (
       <div className="max-w-md space-y-4">
@@ -332,6 +370,27 @@ export function ImportacaoDrePage() {
           </CardContent>
         </Card>
 
+        {arquivosDivergentes.length > 0 && (
+          <Card className="border-l-4 border-l-destructive">
+            <CardContent className="space-y-2 p-4">
+              <p className="text-sm font-semibold text-destructive">
+                {arquivosDivergentes.length} arquivo{arquivosDivergentes.length === 1 ? '' : 's'} com unidade divergente — importação bloqueada
+              </p>
+              <p className="text-xs text-muted-foreground">
+                O nome do arquivo indica uma unidade, mas o conteúdo (linha "UNIDADES SELECIONADAS" do GInfo) é de outra —
+                provavelmente a automação de download salvou/renomeou o arquivo errado. Baixe de novo e confira antes de reimportar.
+              </p>
+              <ul className="text-xs">
+                {arquivosDivergentes.map(ap => (
+                  <li key={ap.file.name}>
+                    <span className="font-mono">{ap.file.name}</span> — nome indica <strong>{ap.unidadeCodigo}</strong>, mas o arquivo é de <strong>{ap.unidadeDivergente}</strong>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
+
         {contasNovas.length > 0 && (
           <Card className="border-l-4 border-l-destructive">
             <CardContent className="space-y-2 p-4">
@@ -366,7 +425,7 @@ export function ImportacaoDrePage() {
         )}
 
         <div className="flex gap-3">
-          <Button onClick={handleImportar} disabled={arquivosProcessados.length === 0 || contasNovas.length > 0}>Confirmar importação</Button>
+          <Button onClick={handleImportar} disabled={arquivosProcessados.length === 0 || contasNovas.length > 0 || arquivosDivergentes.length > 0}>Confirmar importação</Button>
           <Button variant="outline" onClick={handleReset}>Cancelar</Button>
         </div>
         <Toaster />

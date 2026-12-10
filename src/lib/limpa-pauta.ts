@@ -76,19 +76,75 @@ export interface LinhaDashboardUnidadeStatus {
   valorReprovado: number
 }
 
-/** Soma `valor_solicitado` por Unidade, quebrado pelo "status atual" (`statusAtualLimpaPauta`) — pra tabela "Unidade/Solicitado/Aprovado/Em Análise/Reprovado" do Dashboard, maior solicitado primeiro. */
+/**
+ * Soma `valor_solicitado` por Unidade, quebrado pelo "status atual"
+ * (`statusAtualLimpaPauta`) — pra tabela "Unidade/Solicitado/Aprovado/Em
+ * Análise/Reprovado" do Dashboard, maior solicitado primeiro. Uma linha "ok"
+ * conta `valor_pago` em vez de `valor_solicitado` no bucket Aprovado assim
+ * que o pagamento é registrado (pedido do usuário: antes disso, enquanto só
+ * aprovado mas ainda não pago, continua usando o solicitado — `valor_pago`
+ * só vira "verdade" depois de preenchido no detalhe, migration_126).
+ */
 export function agruparLimpaPautaPorUnidadeStatus(
-  registros: Pick<LimpaPauta, 'unidade' | 'valor_solicitado' | 'status_god' | 'status_geo' | 'status_rpo'>[],
+  registros: Pick<LimpaPauta, 'unidade' | 'valor_solicitado' | 'valor_pago' | 'status_god' | 'status_geo' | 'status_rpo'>[],
 ): LinhaDashboardUnidadeStatus[] {
   const mapa = new Map<string, LinhaDashboardUnidadeStatus>()
   for (const r of registros) {
     const atual = mapa.get(r.unidade) ?? { unidade: r.unidade, valorSolicitado: 0, valorAprovado: 0, valorEmAnalise: 0, valorReprovado: 0 }
     atual.valorSolicitado += r.valor_solicitado
     const status = statusAtualLimpaPauta(r)
-    if (status === 'ok') atual.valorAprovado += r.valor_solicitado
+    if (status === 'ok') atual.valorAprovado += r.valor_pago > 0 ? r.valor_pago : r.valor_solicitado
     else if (status === 'nok') atual.valorReprovado += r.valor_solicitado
     else atual.valorEmAnalise += r.valor_solicitado
     mapa.set(r.unidade, atual)
   }
   return Array.from(mapa.values()).sort((a, b) => b.valorSolicitado - a.valorSolicitado)
+}
+
+export interface LinhaDashboardUnidadeCategoria {
+  unidade: string
+  categoria: string
+  valorSolicitado: number
+  valorPago: number
+  /** `valorSolicitado - valorPago` — continua igual ao solicitado enquanto nada foi pago ainda (inclui as linhas "Em Análise"). */
+  delta: number
+  /** Mês/Ano do pagamento do grupo — só quando TODAS as linhas pagas do grupo caíram no mesmo mês/ano. null quando nada foi pago ainda OU quando o grupo tem pagamentos em mais de um mês/ano (`pagamentoMisto`, a tela mostra "Vários" nesse caso). */
+  mesPagamento: number | null
+  anoPagamento: number | null
+  pagamentoMisto: boolean
+}
+
+/**
+ * Soma valor solicitado/pago por combinação Unidade+Categoria (inclusive as
+ * linhas ainda "Em Análise", que entram com `valorPago: 0` e `delta` igual
+ * ao solicitado) — pra tabela "Unidade/Categoria" do Dashboard, com Delta e
+ * mês de pagamento do grupo, maior solicitado primeiro.
+ */
+export function agruparLimpaPautaPorUnidadeCategoria(
+  registros: Pick<LimpaPauta, 'unidade' | 'categoria' | 'valor_solicitado' | 'valor_pago' | 'mes_pagamento' | 'ano_pagamento'>[],
+): LinhaDashboardUnidadeCategoria[] {
+  const mapa = new Map<string, LinhaDashboardUnidadeCategoria>()
+  for (const r of registros) {
+    const chave = `${r.unidade}|${r.categoria}`
+    const atual = mapa.get(chave) ?? {
+      unidade: r.unidade, categoria: r.categoria, valorSolicitado: 0, valorPago: 0,
+      delta: 0, mesPagamento: null, anoPagamento: null, pagamentoMisto: false,
+    }
+    atual.valorSolicitado += r.valor_solicitado
+    atual.valorPago += r.valor_pago
+    if (r.valor_pago > 0 && r.mes_pagamento !== null && r.ano_pagamento !== null) {
+      if (!atual.pagamentoMisto && atual.mesPagamento === null) {
+        atual.mesPagamento = r.mes_pagamento
+        atual.anoPagamento = r.ano_pagamento
+      } else if (atual.mesPagamento !== r.mes_pagamento || atual.anoPagamento !== r.ano_pagamento) {
+        atual.pagamentoMisto = true
+        atual.mesPagamento = null
+        atual.anoPagamento = null
+      }
+    }
+    mapa.set(chave, atual)
+  }
+  const linhas = Array.from(mapa.values())
+  for (const l of linhas) l.delta = l.valorSolicitado - l.valorPago
+  return linhas.sort((a, b) => b.valorSolicitado - a.valorSolicitado)
 }

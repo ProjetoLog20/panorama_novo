@@ -71,6 +71,27 @@ describe('parseDreXlsx', () => {
     const file = new File([buffer], 'invalido.xlsx')
     await expect(parseDreXlsx(file)).rejects.toThrow()
   })
+
+  it('extrai a unidade da linha "UNIDADES SELECIONADAS" (ver ImportacaoDrePage.tsx, confere contra o nome do arquivo)', async () => {
+    const file = montarArquivoDreTeste()
+    const result = await parseDreXlsx(file)
+    expect(result.unidadeNoArquivo).toBe('FOZ ROTA')
+  })
+
+  it('unidadeNoArquivo fica null quando o arquivo não tem essa linha', async () => {
+    const aoa: unknown[][] = [
+      ['CONTA', 'TOTAL (30 DIAS UTEIS)', null, null, null],
+      [null, 'REMUNERADO', 'REALIZADO', 'DIFERENCA', 'AVR (%)'],
+      ['001 | ( = ) RECEITA LÍQUIDA', '1.000,00', '1.000,00', '0,00', '100,00'],
+    ]
+    const ws = XLSX.utils.aoa_to_sheet(aoa)
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'DRE')
+    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' })
+    const file = new File([buffer], 'sem_titulo.xlsx')
+    const result = await parseDreXlsx(file)
+    expect(result.unidadeNoArquivo).toBeNull()
+  })
 })
 
 /** Variante com bloco de 5 colunas (REMUNERADO/REALIZADO/DIFERENCA/AVO/AVR) — formato mais novo do GInfo, com a meta mensal por conta (AVO). */

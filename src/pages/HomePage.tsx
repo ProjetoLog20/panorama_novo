@@ -22,7 +22,8 @@ const CATEGORIAS: CategoriaPaineis[] = [
   {
     titulo: 'Painéis Financeiros',
     paineis: [
-      { titulo: 'Painel de Multas', descricao: 'Acompanhamento de multas por unidade', url: 'https://painelamultas.netlify.app/' },
+      { titulo: 'Painel de Multas', descricao: 'Acompanhamento de multas por unidade', url: 'https://portal.log20.com.br:8118/' },
+      { titulo: 'Gestão de Vales', descricao: 'Gestão de vales por unidade', url: 'https://portal.log20.com.br:8120/' },
     ],
   },
   {

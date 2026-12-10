@@ -1,17 +1,25 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { FilterLabel } from '@/components/farol/FarolFilters'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { TableCard } from '@/components/ui/table-card'
 import { formatCurrency } from '@/lib/utils'
-import { agruparLimpaPautaPorUnidadeSegmento, agruparLimpaPautaPorUnidadeStatus, type LinhaDashboardUnidadeSegmento, type LinhaDashboardUnidadeStatus } from '@/lib/limpa-pauta'
+import {
+  agruparLimpaPautaPorUnidadeCategoria, agruparLimpaPautaPorUnidadeSegmento, agruparLimpaPautaPorUnidadeStatus,
+  type LinhaDashboardUnidadeCategoria, type LinhaDashboardUnidadeSegmento, type LinhaDashboardUnidadeStatus,
+} from '@/lib/limpa-pauta'
 import { ColunaOrdenavel } from './ColunaOrdenavel'
 import type { LimpaPauta, Unidade } from '@/types'
 
 const MESES_NOMES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 
+function unicos<T>(valores: T[]): T[] {
+  return Array.from(new Set(valores))
+}
+
 type ColunaUnidadeSegmento = 'unidade' | 'segmento' | 'valorTotal'
 type ColunaUnidadeStatus = 'unidade' | 'valorSolicitado' | 'valorAprovado' | 'valorEmAnalise' | 'valorReprovado'
+type ColunaUnidadeCategoria = 'unidade' | 'categoria' | 'valorSolicitado' | 'valorPago' | 'delta' | 'pagamento'
 
 /** Hook genérico de ordenação de tabela — nome em "use..." de propósito (convenção de Hooks do React), mesmo com o resto do código em português. */
 function useOrdenacao<T, C extends string>(linhas: T[], chaveDe: (l: T, coluna: C) => string | number, colunaInicial: C, ascInicial: boolean) {
@@ -42,22 +50,43 @@ interface DashboardLimpaPautaTabProps {
   registros: LimpaPauta[]
   unidades: Unidade[]
   loading: boolean
-  anosOpcoes: number[]
 }
 
 /**
  * Aba Dashboard do Limpa Pauta — filtro próprio de Mês/Ano (sem Unidade,
- * já que as duas tabelas comparam unidades entre si) + 2 tabelas, cada uma
+ * já que as 3 tabelas comparam unidades entre si) + 3 tabelas, cada uma
  * com coluna clicável pra ordenar (`ColunaOrdenavel`/`useOrdenacao`): valor
- * total por Unidade/Segmento, e por Unidade quebrado pelo "status atual"
- * (Solicitado/Aprovado/Em Análise/Reprovado — ver `limpa-pauta.ts`). A
- * linha "Total" no fim de cada tabela fica sempre fixa, fora da ordenação.
+ * total por Unidade/Segmento, por Unidade quebrado pelo "status atual"
+ * (Solicitado/Aprovado/Em Análise/Reprovado — ver `limpa-pauta.ts`), e por
+ * Unidade/Categoria (Solicitado/Pago/Delta/Pagamento). A linha "Total" no
+ * fim de cada tabela fica sempre fixa, fora da ordenação.
+ *
+ * Mês/Ano só mostram opções que têm registro de verdade (Limpa Pauta só
+ * acontece uns 3 meses por ano) — igual o padrão do Farol de Metas
+ * (`FarolDeMetasPage.tsx`): deriva de `registros`, sempre abre no mês mais
+ * recente disponível, não no mês corrente do calendário.
  */
-export function DashboardLimpaPautaTab({ registros, unidades, loading, anosOpcoes }: DashboardLimpaPautaTabProps) {
+export function DashboardLimpaPautaTab({ registros, unidades, loading }: DashboardLimpaPautaTabProps) {
   const nomesUnidades = useMemo(() => new Map(unidades.map(u => [u.codigo, u.nome])), [unidades])
 
-  const [selAno, setSelAno] = useState(new Date().getFullYear())
-  const [selMes, setSelMes] = useState(new Date().getMonth() + 1)
+  const anosDisponiveis = useMemo(() => unicos(registros.map(r => r.ano)).sort((a, b) => a - b), [registros])
+  const [selAno, setSelAno] = useState<number | null>(null)
+  useEffect(() => {
+    if (anosDisponiveis.length === 0) return
+    if (selAno !== null && anosDisponiveis.includes(selAno)) return
+    setSelAno(anosDisponiveis[anosDisponiveis.length - 1])
+  }, [anosDisponiveis, selAno])
+
+  const mesesDisponiveis = useMemo(
+    () => unicos(registros.filter(r => r.ano === selAno).map(r => r.mes)).sort((a, b) => a - b),
+    [registros, selAno],
+  )
+  const [selMes, setSelMes] = useState<number | null>(null)
+  useEffect(() => {
+    if (mesesDisponiveis.length === 0) return
+    if (selMes !== null && mesesDisponiveis.includes(selMes)) return
+    setSelMes(mesesDisponiveis[mesesDisponiveis.length - 1])
+  }, [mesesDisponiveis, selMes])
 
   const filtrados = useMemo(
     () => registros.filter(r => r.ano === selAno && r.mes === selMes),
@@ -65,6 +94,7 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading, anosOpcoe
   )
 
   const porUnidadeSegmento = useMemo(() => agruparLimpaPautaPorUnidadeSegmento(filtrados), [filtrados])
+  const porUnidadeCategoria = useMemo(() => agruparLimpaPautaPorUnidadeCategoria(filtrados), [filtrados])
   const porUnidadeStatus = useMemo(() => agruparLimpaPautaPorUnidadeStatus(filtrados), [filtrados])
 
   const { coluna: colunaSegmento, alternar: alternarSegmento, ordenadas: segmentoOrdenado } = useOrdenacao<LinhaDashboardUnidadeSegmento, ColunaUnidadeSegmento>(
@@ -79,6 +109,17 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading, anosOpcoe
     'valorSolicitado',
     false,
   )
+  const { coluna: colunaCategoria, alternar: alternarCategoria, ordenadas: categoriaOrdenado } = useOrdenacao<LinhaDashboardUnidadeCategoria, ColunaUnidadeCategoria>(
+    porUnidadeCategoria,
+    (l, c) => {
+      if (c === 'unidade') return nomesUnidades.get(l.unidade) ?? l.unidade
+      if (c === 'categoria') return l.categoria
+      if (c === 'pagamento') return (l.anoPagamento ?? -1) * 100 + (l.mesPagamento ?? -1)
+      return l[c]
+    },
+    'valorSolicitado',
+    false,
+  )
 
   const totalSegmento = useMemo(() => porUnidadeSegmento.reduce((s, l) => s + l.valorTotal, 0), [porUnidadeSegmento])
   const totalStatus = useMemo(() => porUnidadeStatus.reduce((acc, l) => ({
@@ -87,6 +128,11 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading, anosOpcoe
     valorEmAnalise: acc.valorEmAnalise + l.valorEmAnalise,
     valorReprovado: acc.valorReprovado + l.valorReprovado,
   }), { valorSolicitado: 0, valorAprovado: 0, valorEmAnalise: 0, valorReprovado: 0 }), [porUnidadeStatus])
+  const totalCategoria = useMemo(() => porUnidadeCategoria.reduce((acc, l) => ({
+    valorSolicitado: acc.valorSolicitado + l.valorSolicitado,
+    valorPago: acc.valorPago + l.valorPago,
+    delta: acc.delta + l.delta,
+  }), { valorSolicitado: 0, valorPago: 0, delta: 0 }), [porUnidadeCategoria])
 
   return (
     <div className="space-y-6">
@@ -94,23 +140,23 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading, anosOpcoe
         <div className="grid grid-cols-2 gap-4 p-4 sm:max-w-md md:p-6">
           <div className="space-y-1.5">
             <FilterLabel>Mês</FilterLabel>
-            <Select value={String(selMes)} onValueChange={v => setSelMes(Number(v))}>
+            <Select value={selMes === null ? '' : String(selMes)} onValueChange={v => setSelMes(Number(v))}>
               <SelectTrigger className="border-white/20 bg-white/10 text-white hover:bg-white/20 focus:ring-white/30">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="border border-gray-200/30 bg-white/90 backdrop-blur-xl dark:border-gray-700/30 dark:bg-gray-800/90">
-                {MESES_NOMES.map((m, i) => <SelectItem key={m} value={String(i + 1)}>{m}</SelectItem>)}
+                {mesesDisponiveis.map(m => <SelectItem key={m} value={String(m)}>{MESES_NOMES[m - 1]}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
             <FilterLabel>Ano</FilterLabel>
-            <Select value={String(selAno)} onValueChange={v => setSelAno(Number(v))}>
+            <Select value={selAno === null ? '' : String(selAno)} onValueChange={v => setSelAno(Number(v))}>
               <SelectTrigger className="border-white/20 bg-white/10 text-white hover:bg-white/20 focus:ring-white/30">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="border border-gray-200/30 bg-white/90 backdrop-blur-xl dark:border-gray-700/30 dark:bg-gray-800/90">
-                {anosOpcoes.map(a => <SelectItem key={a} value={String(a)}>{a}</SelectItem>)}
+                {anosDisponiveis.map(a => <SelectItem key={a} value={String(a)}>{a}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -119,6 +165,8 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading, anosOpcoe
 
       {loading ? (
         <p className="p-6 text-center text-sm text-muted-foreground">Carregando...</p>
+      ) : selAno === null || selMes === null ? (
+        <p className="p-6 text-center text-sm text-muted-foreground">Nenhum registro de Limpa Pauta importado ainda.</p>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           <TableCard titulo="Valor total por Unidade/Segmento" subtitulo={`${porUnidadeSegmento.length} linha(s)`}>
@@ -187,6 +235,49 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading, anosOpcoe
             )}
           </TableCard>
         </div>
+      )}
+
+      {!loading && selAno !== null && selMes !== null && (
+        <TableCard titulo="Valor por Unidade e categoria" subtitulo={`${porUnidadeCategoria.length} linha(s)`}>
+          {porUnidadeCategoria.length === 0 ? (
+            <p className="p-6 text-center text-sm text-muted-foreground">Nenhuma linha nessa competência.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead><ColunaOrdenavel coluna="unidade" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Unidade</ColunaOrdenavel></TableHead>
+                  <TableHead><ColunaOrdenavel coluna="categoria" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Categoria</ColunaOrdenavel></TableHead>
+                  <TableHead className="text-right"><ColunaOrdenavel coluna="valorSolicitado" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Solicitado</ColunaOrdenavel></TableHead>
+                  <TableHead className="text-right"><ColunaOrdenavel coluna="valorPago" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Pago</ColunaOrdenavel></TableHead>
+                  <TableHead className="text-right"><ColunaOrdenavel coluna="delta" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Delta</ColunaOrdenavel></TableHead>
+                  <TableHead><ColunaOrdenavel coluna="pagamento" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Pagamento</ColunaOrdenavel></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {categoriaOrdenado.map(l => (
+                  <TableRow key={`${l.unidade}|${l.categoria}`}>
+                    <TableCell className="text-sm">{nomesUnidades.get(l.unidade) ?? l.unidade}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{l.categoria}</TableCell>
+                    <TableCell className="text-right text-sm font-medium tabular-nums">{formatCurrency(l.valorSolicitado)}</TableCell>
+                    <TableCell className="text-right text-sm tabular-nums text-muted-foreground">{l.valorPago > 0 ? formatCurrency(l.valorPago) : '—'}</TableCell>
+                    <TableCell className="text-right text-sm tabular-nums">{formatCurrency(l.delta)}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {l.pagamentoMisto ? 'Vários' : l.mesPagamento && l.anoPagamento ? `${MESES_NOMES[l.mesPagamento - 1].slice(0, 3)}/${l.anoPagamento}` : '—'}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                <TableRow className="border-t-2 bg-muted/40 font-semibold">
+                  <TableCell className="text-sm">Total</TableCell>
+                  <TableCell />
+                  <TableCell className="text-right text-sm tabular-nums">{formatCurrency(totalCategoria.valorSolicitado)}</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums">{formatCurrency(totalCategoria.valorPago)}</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums">{formatCurrency(totalCategoria.delta)}</TableCell>
+                  <TableCell />
+                </TableRow>
+              </TableBody>
+            </Table>
+          )}
+        </TableCard>
       )}
     </div>
   )

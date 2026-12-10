@@ -12,7 +12,19 @@ export interface ParseDreResult {
   linhas: ParsedDreRow[]
   blocosDetectados: string[] // ex: ['jan','fev','mar','total']
   fileName: string
+  /**
+   * Texto cru da linha "UNIDADES SELECIONADAS: <NOME> <NEGÓCIO>" que o GInfo
+   * escreve acima do cabeçalho (ex: "FOZ ROTA", "LITORAL") — null quando o
+   * arquivo não tem essa linha (formato antigo/atípico). Usado em
+   * ImportacaoDrePage.tsx pra conferir se bate com a unidade que o NOME do
+   * arquivo indica, antes de importar — cobre o caso de um arquivo renomeado
+   * errado pela automação de download (nome diz uma unidade, conteúdo é de
+   * outra).
+   */
+  unidadeNoArquivo: string | null
 }
+
+const PADRAO_UNIDADES_SELECIONADAS = /^UNIDADES SELECIONADAS:\s*(.+)$/i
 
 const MESES: Record<string, string> = {
   JANEIRO: 'jan', FEVEREIRO: 'fev', MARCO: 'mar', 'MARÇO': 'mar', ABRIL: 'abr',
@@ -74,6 +86,13 @@ export async function parseDreXlsx(file: File): Promise<ParseDreResult> {
   if (headerRowIdx === -1) {
     throw new Error('Não encontrei a linha de cabeçalho ("CONTA") no arquivo. Verifique se é o relatório DRE do GInfo.')
   }
+
+  let unidadeNoArquivo: string | null = null
+  for (let r = 0; r < headerRowIdx; r++) {
+    const match = toStr(raw[r]?.[0]).match(PADRAO_UNIDADES_SELECIONADAS)
+    if (match) { unidadeNoArquivo = match[1].trim(); break }
+  }
+
   const headerRow = raw[headerRowIdx]
   const subHeaderRow = raw[headerRowIdx + 1] ?? []
   const dataStartIdx = headerRowIdx + 2
@@ -124,5 +143,6 @@ export async function parseDreXlsx(file: File): Promise<ParseDreResult> {
     linhas,
     blocosDetectados: blocos.map(b => b.chave),
     fileName: file.name,
+    unidadeNoArquivo,
   }
 }

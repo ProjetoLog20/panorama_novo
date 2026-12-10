@@ -31,6 +31,8 @@ interface AcompanhamentoLimpaPautaTabProps {
   anosOpcoes: number[]
   selMes: number
   onMesChange: (v: number) => void
+  /** Só os meses com registro de verdade na competência selecionada (não os 12) — ver `LimpaPautaPage.tsx`. */
+  mesesOpcoes: number[]
 }
 
 /**
@@ -48,7 +50,7 @@ interface AcompanhamentoLimpaPautaTabProps {
  */
 export function AcompanhamentoLimpaPautaTab({
   registros, unidades, loading, onAtualizado, isAdmin,
-  selUnidade, onUnidadeChange, selAno, onAnoChange, anosOpcoes, selMes, onMesChange,
+  selUnidade, onUnidadeChange, selAno, onAnoChange, anosOpcoes, selMes, onMesChange, mesesOpcoes,
 }: AcompanhamentoLimpaPautaTabProps) {
   const nomesUnidades = useMemo(() => new Map(unidades.map(u => [u.codigo, u.nome])), [unidades])
   const segmentos = useMemo(() => Array.from(new Set(registros.map(r => r.segmento))).sort(), [registros])
@@ -133,7 +135,7 @@ export function AcompanhamentoLimpaPautaTab({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="border border-gray-200/30 bg-white/90 backdrop-blur-xl dark:border-gray-700/30 dark:bg-gray-800/90">
-                {MESES_NOMES.map((m, i) => <SelectItem key={m} value={String(i + 1)}>{m}</SelectItem>)}
+                {mesesOpcoes.map(m => <SelectItem key={m} value={String(m)}>{MESES_NOMES[m - 1]}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
