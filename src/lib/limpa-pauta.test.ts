@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { agruparLimpaPautaPorUnidadeCategoria, agruparLimpaPautaPorUnidadeSegmento, agruparLimpaPautaPorUnidadeStatus, alcadaAtualLimpaPauta, statusAtualLimpaPauta } from './limpa-pauta'
+import {
+  agruparLimpaPautaPorUnidadeCategoria, agruparLimpaPautaPorUnidadeSegmento, agruparLimpaPautaPorUnidadeStatus,
+  alcadaAtualLimpaPauta, statusAtualLimpaPauta, totalizarLinhasPorUnidade,
+} from './limpa-pauta'
 
 describe('statusAtualLimpaPauta', () => {
   it('fica "em_analise" quando nenhuma alçada decidiu ainda', () => {
@@ -88,11 +91,15 @@ describe('agruparLimpaPautaPorUnidadeStatus', () => {
 })
 
 describe('agruparLimpaPautaPorUnidadeCategoria', () => {
+  const okStatus = { status_god: 'ok', status_geo: 'em_analise', status_rpo: 'em_analise' } as const
+  const emAnaliseStatus = { status_god: 'em_analise', status_geo: 'em_analise', status_rpo: 'em_analise' } as const
+  const nokStatus = { status_god: 'nok', status_geo: 'em_analise', status_rpo: 'em_analise' } as const
+
   it('soma solicitado/pago por Unidade+Categoria e calcula o delta, incluindo linhas ainda em análise', () => {
     const linhas = agruparLimpaPautaPorUnidadeCategoria([
-      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 100, valor_pago: 100, mes_pagamento: 3, ano_pagamento: 2026 },
-      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 50, valor_pago: 0, mes_pagamento: null, ano_pagamento: null },
-      { unidade: 'ARACAJU', categoria: 'Turnover', valor_solicitado: 10, valor_pago: 0, mes_pagamento: null, ano_pagamento: null },
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 100, valor_pago: 100, mes_pagamento: 3, ano_pagamento: 2026, ...okStatus },
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 50, valor_pago: 0, mes_pagamento: null, ano_pagamento: null, ...emAnaliseStatus },
+      { unidade: 'ARACAJU', categoria: 'Turnover', valor_solicitado: 10, valor_pago: 0, mes_pagamento: null, ano_pagamento: null, ...emAnaliseStatus },
     ])
     expect(linhas).toEqual([
       { unidade: 'CAMACARI', categoria: 'QLP ADM', valorSolicitado: 150, valorPago: 100, delta: 50, mesPagamento: 3, anoPagamento: 2026, pagamentoMisto: false },
@@ -102,11 +109,56 @@ describe('agruparLimpaPautaPorUnidadeCategoria', () => {
 
   it('marca pagamentoMisto quando o grupo tem pagamentos em mais de um mês/ano', () => {
     const linhas = agruparLimpaPautaPorUnidadeCategoria([
-      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 100, valor_pago: 100, mes_pagamento: 3, ano_pagamento: 2026 },
-      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 100, valor_pago: 100, mes_pagamento: 4, ano_pagamento: 2026 },
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 100, valor_pago: 100, mes_pagamento: 3, ano_pagamento: 2026, ...okStatus },
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 100, valor_pago: 100, mes_pagamento: 4, ano_pagamento: 2026, ...okStatus },
     ])
     expect(linhas).toEqual([
       { unidade: 'CAMACARI', categoria: 'QLP ADM', valorSolicitado: 200, valorPago: 200, delta: 0, mesPagamento: null, anoPagamento: null, pagamentoMisto: true },
+    ])
+  })
+
+  it('deixa de fora linhas já reprovadas (nok)', () => {
+    const linhas = agruparLimpaPautaPorUnidadeCategoria([
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 100, valor_pago: 0, mes_pagamento: null, ano_pagamento: null, ...emAnaliseStatus },
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valor_solicitado: 999, valor_pago: 0, mes_pagamento: null, ano_pagamento: null, ...nokStatus },
+      { unidade: 'ARACAJU', categoria: 'Turnover', valor_solicitado: 500, valor_pago: 0, mes_pagamento: null, ano_pagamento: null, ...nokStatus },
+    ])
+    expect(linhas).toEqual([
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valorSolicitado: 100, valorPago: 0, delta: 100, mesPagamento: null, anoPagamento: null, pagamentoMisto: false },
+    ])
+  })
+})
+
+describe('totalizarLinhasPorUnidade', () => {
+  it('soma as categorias de cada unidade e mantém o mês de pagamento quando todas batem', () => {
+    const linhas = totalizarLinhasPorUnidade([
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valorSolicitado: 100, valorPago: 100, delta: 0, mesPagamento: 3, anoPagamento: 2026, pagamentoMisto: false },
+      { unidade: 'CAMACARI', categoria: 'Turnover', valorSolicitado: 50, valorPago: 0, delta: 50, mesPagamento: null, anoPagamento: null, pagamentoMisto: false },
+      { unidade: 'ARACAJU', categoria: 'QLP ADM', valorSolicitado: 10, valorPago: 10, delta: 0, mesPagamento: 3, anoPagamento: 2026, pagamentoMisto: false },
+    ])
+    expect(linhas).toEqual([
+      { unidade: 'CAMACARI', valorSolicitado: 150, valorPago: 100, delta: 50, mesPagamento: 3, anoPagamento: 2026, pagamentoMisto: false },
+      { unidade: 'ARACAJU', valorSolicitado: 10, valorPago: 10, delta: 0, mesPagamento: 3, anoPagamento: 2026, pagamentoMisto: false },
+    ])
+  })
+
+  it('marca pagamentoMisto quando as categorias da unidade pagaram em meses diferentes', () => {
+    const linhas = totalizarLinhasPorUnidade([
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valorSolicitado: 100, valorPago: 100, delta: 0, mesPagamento: 3, anoPagamento: 2026, pagamentoMisto: false },
+      { unidade: 'CAMACARI', categoria: 'Turnover', valorSolicitado: 50, valorPago: 50, delta: 0, mesPagamento: 4, anoPagamento: 2026, pagamentoMisto: false },
+    ])
+    expect(linhas).toEqual([
+      { unidade: 'CAMACARI', valorSolicitado: 150, valorPago: 150, delta: 0, mesPagamento: null, anoPagamento: null, pagamentoMisto: true },
+    ])
+  })
+
+  it('herda pagamentoMisto quando alguma categoria já vem marcada como mista', () => {
+    const linhas = totalizarLinhasPorUnidade([
+      { unidade: 'CAMACARI', categoria: 'QLP ADM', valorSolicitado: 200, valorPago: 200, delta: 0, mesPagamento: null, anoPagamento: null, pagamentoMisto: true },
+      { unidade: 'CAMACARI', categoria: 'Turnover', valorSolicitado: 50, valorPago: 0, delta: 50, mesPagamento: null, anoPagamento: null, pagamentoMisto: false },
+    ])
+    expect(linhas).toEqual([
+      { unidade: 'CAMACARI', valorSolicitado: 250, valorPago: 200, delta: 50, mesPagamento: null, anoPagamento: null, pagamentoMisto: true },
     ])
   })
 })

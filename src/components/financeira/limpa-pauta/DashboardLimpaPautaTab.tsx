@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { FilterLabel } from '@/components/farol/FarolFilters'
+import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { TableCard } from '@/components/ui/table-card'
-import { formatCurrency } from '@/lib/utils'
+import { TableCard, tableCardActionClass } from '@/components/ui/table-card'
+import { cn, formatCurrency } from '@/lib/utils'
 import {
   agruparLimpaPautaPorUnidadeCategoria, agruparLimpaPautaPorUnidadeSegmento, agruparLimpaPautaPorUnidadeStatus,
-  type LinhaDashboardUnidadeCategoria, type LinhaDashboardUnidadeSegmento, type LinhaDashboardUnidadeStatus,
+  totalizarLinhasPorUnidade,
+  type LinhaDashboardUnidadeCategoria, type LinhaDashboardUnidadeSegmento, type LinhaDashboardUnidadeStatus, type LinhaDashboardUnidadeTotal,
 } from '@/lib/limpa-pauta'
 import { ColunaOrdenavel } from './ColunaOrdenavel'
 import type { LimpaPauta, Unidade } from '@/types'
@@ -19,7 +22,13 @@ function unicos<T>(valores: T[]): T[] {
 
 type ColunaUnidadeSegmento = 'unidade' | 'segmento' | 'valorTotal'
 type ColunaUnidadeStatus = 'unidade' | 'valorSolicitado' | 'valorAprovado' | 'valorEmAnalise' | 'valorReprovado'
-type ColunaUnidadeCategoria = 'unidade' | 'categoria' | 'valorSolicitado' | 'valorPago' | 'delta' | 'pagamento'
+type ColunaUnidadeCategoria = 'unidade' | 'valorSolicitado' | 'valorPago' | 'delta' | 'pagamento'
+
+function formatarPagamento(l: Pick<LinhaDashboardUnidadeTotal, 'pagamentoMisto' | 'mesPagamento' | 'anoPagamento'>): string {
+  if (l.pagamentoMisto) return 'Vários'
+  if (l.mesPagamento && l.anoPagamento) return `${MESES_NOMES[l.mesPagamento - 1].slice(0, 3)}/${l.anoPagamento}`
+  return '—'
+}
 
 /** Hook genérico de ordenação de tabela — nome em "use..." de propósito (convenção de Hooks do React), mesmo com o resto do código em português. */
 function useOrdenacao<T, C extends string>(linhas: T[], chaveDe: (l: T, coluna: C) => string | number, colunaInicial: C, ascInicial: boolean) {
@@ -96,6 +105,26 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading }: Dashboa
   const porUnidadeSegmento = useMemo(() => agruparLimpaPautaPorUnidadeSegmento(filtrados), [filtrados])
   const porUnidadeCategoria = useMemo(() => agruparLimpaPautaPorUnidadeCategoria(filtrados), [filtrados])
   const porUnidadeStatus = useMemo(() => agruparLimpaPautaPorUnidadeStatus(filtrados), [filtrados])
+  const porUnidadeTotal = useMemo(() => totalizarLinhasPorUnidade(porUnidadeCategoria), [porUnidadeCategoria])
+  const categoriasPorUnidade = useMemo(() => {
+    const mapa = new Map<string, LinhaDashboardUnidadeCategoria[]>()
+    for (const l of porUnidadeCategoria) {
+      const lista = mapa.get(l.unidade) ?? []
+      lista.push(l)
+      mapa.set(l.unidade, lista)
+    }
+    return mapa
+  }, [porUnidadeCategoria])
+
+  const [unidadesAbertas, setUnidadesAbertas] = useState<Set<string>>(new Set())
+  function alternarUnidadeAberta(unidade: string) {
+    setUnidadesAbertas(prev => {
+      const novo = new Set(prev)
+      if (novo.has(unidade)) novo.delete(unidade)
+      else novo.add(unidade)
+      return novo
+    })
+  }
 
   const { coluna: colunaSegmento, alternar: alternarSegmento, ordenadas: segmentoOrdenado } = useOrdenacao<LinhaDashboardUnidadeSegmento, ColunaUnidadeSegmento>(
     porUnidadeSegmento,
@@ -109,11 +138,10 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading }: Dashboa
     'valorSolicitado',
     false,
   )
-  const { coluna: colunaCategoria, alternar: alternarCategoria, ordenadas: categoriaOrdenado } = useOrdenacao<LinhaDashboardUnidadeCategoria, ColunaUnidadeCategoria>(
-    porUnidadeCategoria,
+  const { coluna: colunaCategoria, alternar: alternarCategoria, ordenadas: categoriaOrdenado } = useOrdenacao<LinhaDashboardUnidadeTotal, ColunaUnidadeCategoria>(
+    porUnidadeTotal,
     (l, c) => {
       if (c === 'unidade') return nomesUnidades.get(l.unidade) ?? l.unidade
-      if (c === 'categoria') return l.categoria
       if (c === 'pagamento') return (l.anoPagamento ?? -1) * 100 + (l.mesPagamento ?? -1)
       return l[c]
     },
@@ -238,15 +266,28 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading }: Dashboa
       )}
 
       {!loading && selAno !== null && selMes !== null && (
-        <TableCard titulo="Valor por Unidade e categoria" subtitulo={`${porUnidadeCategoria.length} linha(s)`}>
-          {porUnidadeCategoria.length === 0 ? (
+        <TableCard
+          titulo="Valor por Unidade e categoria"
+          subtitulo={`${porUnidadeTotal.length} unidade(s) · clique numa unidade pra abrir as categorias`}
+          acoes={porUnidadeTotal.length > 0 ? (
+            <>
+              <Button variant="outline" size="sm" className={tableCardActionClass} onClick={() => setUnidadesAbertas(new Set(porUnidadeTotal.map(l => l.unidade)))}>
+                Abrir todas
+              </Button>
+              <Button variant="outline" size="sm" className={tableCardActionClass} onClick={() => setUnidadesAbertas(new Set())}>
+                Fechar todas
+              </Button>
+            </>
+          ) : undefined}
+        >
+          {porUnidadeTotal.length === 0 ? (
             <p className="p-6 text-center text-sm text-muted-foreground">Nenhuma linha nessa competência.</p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead><ColunaOrdenavel coluna="unidade" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Unidade</ColunaOrdenavel></TableHead>
-                  <TableHead><ColunaOrdenavel coluna="categoria" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Categoria</ColunaOrdenavel></TableHead>
+                  <TableHead>Categoria</TableHead>
                   <TableHead className="text-right"><ColunaOrdenavel coluna="valorSolicitado" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Solicitado</ColunaOrdenavel></TableHead>
                   <TableHead className="text-right"><ColunaOrdenavel coluna="valorPago" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Pago</ColunaOrdenavel></TableHead>
                   <TableHead className="text-right"><ColunaOrdenavel coluna="delta" colunaAtual={colunaCategoria} onClick={alternarCategoria}>Delta</ColunaOrdenavel></TableHead>
@@ -254,18 +295,37 @@ export function DashboardLimpaPautaTab({ registros, unidades, loading }: Dashboa
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {categoriaOrdenado.map(l => (
-                  <TableRow key={`${l.unidade}|${l.categoria}`}>
-                    <TableCell className="text-sm">{nomesUnidades.get(l.unidade) ?? l.unidade}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{l.categoria}</TableCell>
-                    <TableCell className="text-right text-sm font-medium tabular-nums">{formatCurrency(l.valorSolicitado)}</TableCell>
-                    <TableCell className="text-right text-sm tabular-nums text-muted-foreground">{l.valorPago > 0 ? formatCurrency(l.valorPago) : '—'}</TableCell>
-                    <TableCell className="text-right text-sm tabular-nums">{formatCurrency(l.delta)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {l.pagamentoMisto ? 'Vários' : l.mesPagamento && l.anoPagamento ? `${MESES_NOMES[l.mesPagamento - 1].slice(0, 3)}/${l.anoPagamento}` : '—'}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {categoriaOrdenado.map(l => {
+                  const aberta = unidadesAbertas.has(l.unidade)
+                  const categorias = categoriasPorUnidade.get(l.unidade) ?? []
+                  return (
+                    <Fragment key={l.unidade}>
+                      <TableRow className="cursor-pointer select-none hover:bg-muted/30" onClick={() => alternarUnidadeAberta(l.unidade)}>
+                        <TableCell className="text-sm font-medium">
+                          <span className="inline-flex items-center gap-1.5">
+                            <ChevronRight className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', aberta && 'rotate-90')} />
+                            {nomesUnidades.get(l.unidade) ?? l.unidade}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{categorias.length} categoria(s)</TableCell>
+                        <TableCell className="text-right text-sm font-medium tabular-nums">{formatCurrency(l.valorSolicitado)}</TableCell>
+                        <TableCell className="text-right text-sm tabular-nums text-muted-foreground">{l.valorPago > 0 ? formatCurrency(l.valorPago) : '—'}</TableCell>
+                        <TableCell className="text-right text-sm tabular-nums">{formatCurrency(l.delta)}</TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{formatarPagamento(l)}</TableCell>
+                      </TableRow>
+                      {aberta && categorias.map(c => (
+                        <TableRow key={`${c.unidade}|${c.categoria}`} className="bg-muted/10">
+                          <TableCell />
+                          <TableCell className="pl-6 text-sm text-muted-foreground">{c.categoria}</TableCell>
+                          <TableCell className="text-right text-sm tabular-nums">{formatCurrency(c.valorSolicitado)}</TableCell>
+                          <TableCell className="text-right text-sm tabular-nums text-muted-foreground">{c.valorPago > 0 ? formatCurrency(c.valorPago) : '—'}</TableCell>
+                          <TableCell className="text-right text-sm tabular-nums">{formatCurrency(c.delta)}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{formatarPagamento(c)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </Fragment>
+                  )
+                })}
                 <TableRow className="border-t-2 bg-muted/40 font-semibold">
                   <TableCell className="text-sm">Total</TableCell>
                   <TableCell />

@@ -118,13 +118,19 @@ export interface LinhaDashboardUnidadeCategoria {
  * Soma valor solicitado/pago por combinação Unidade+Categoria (inclusive as
  * linhas ainda "Em Análise", que entram com `valorPago: 0` e `delta` igual
  * ao solicitado) — pra tabela "Unidade/Categoria" do Dashboard, com Delta e
- * mês de pagamento do grupo, maior solicitado primeiro.
+ * mês de pagamento do grupo, maior solicitado primeiro. Linhas "nok" (já
+ * reprovadas) ficam de fora — pedido do usuário, essa tabela é só pra
+ * acompanhar o que ainda está em análise ou já foi aprovado/pago.
  */
 export function agruparLimpaPautaPorUnidadeCategoria(
-  registros: Pick<LimpaPauta, 'unidade' | 'categoria' | 'valor_solicitado' | 'valor_pago' | 'mes_pagamento' | 'ano_pagamento'>[],
+  registros: Pick<
+    LimpaPauta,
+    'unidade' | 'categoria' | 'valor_solicitado' | 'valor_pago' | 'mes_pagamento' | 'ano_pagamento' | 'status_god' | 'status_geo' | 'status_rpo'
+  >[],
 ): LinhaDashboardUnidadeCategoria[] {
   const mapa = new Map<string, LinhaDashboardUnidadeCategoria>()
   for (const r of registros) {
+    if (statusAtualLimpaPauta(r) === 'nok') continue
     const chave = `${r.unidade}|${r.categoria}`
     const atual = mapa.get(chave) ?? {
       unidade: r.unidade, categoria: r.categoria, valorSolicitado: 0, valorPago: 0,
@@ -147,4 +153,53 @@ export function agruparLimpaPautaPorUnidadeCategoria(
   const linhas = Array.from(mapa.values())
   for (const l of linhas) l.delta = l.valorSolicitado - l.valorPago
   return linhas.sort((a, b) => b.valorSolicitado - a.valorSolicitado)
+}
+
+export interface LinhaDashboardUnidadeTotal {
+  unidade: string
+  valorSolicitado: number
+  valorPago: number
+  delta: number
+  mesPagamento: number | null
+  anoPagamento: number | null
+  pagamentoMisto: boolean
+}
+
+/**
+ * Consolida as linhas de `agruparLimpaPautaPorUnidadeCategoria` por Unidade —
+ * pra linha "pai" (clicável, mostra o total) da tabela "Valor por Unidade e
+ * categoria" do Dashboard, que agora abre/fecha pra revelar as categorias
+ * por baixo. `pagamentoMisto` fica true tanto quando a própria unidade tem
+ * categorias com meses de pagamento diferentes quanto quando qualquer
+ * categoria dela já veio marcada como mista.
+ */
+export function totalizarLinhasPorUnidade(linhas: LinhaDashboardUnidadeCategoria[]): LinhaDashboardUnidadeTotal[] {
+  const mapa = new Map<string, LinhaDashboardUnidadeTotal>()
+  for (const l of linhas) {
+    const atual = mapa.get(l.unidade) ?? {
+      unidade: l.unidade, valorSolicitado: 0, valorPago: 0, delta: 0,
+      mesPagamento: null, anoPagamento: null, pagamentoMisto: false,
+    }
+    atual.valorSolicitado += l.valorSolicitado
+    atual.valorPago += l.valorPago
+    atual.delta += l.delta
+    if (!atual.pagamentoMisto) {
+      if (l.pagamentoMisto) {
+        atual.pagamentoMisto = true
+        atual.mesPagamento = null
+        atual.anoPagamento = null
+      } else if (l.mesPagamento !== null && l.anoPagamento !== null) {
+        if (atual.mesPagamento === null && atual.anoPagamento === null) {
+          atual.mesPagamento = l.mesPagamento
+          atual.anoPagamento = l.anoPagamento
+        } else if (atual.mesPagamento !== l.mesPagamento || atual.anoPagamento !== l.anoPagamento) {
+          atual.pagamentoMisto = true
+          atual.mesPagamento = null
+          atual.anoPagamento = null
+        }
+      }
+    }
+    mapa.set(l.unidade, atual)
+  }
+  return Array.from(mapa.values()).sort((a, b) => b.valorSolicitado - a.valorSolicitado)
 }
