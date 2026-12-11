@@ -39,11 +39,11 @@ describe('resolverUnidade', () => {
 
 describe('unidadeDivergenteNoArquivo', () => {
   const unidades: Unidade[] = [
-    { codigo: 'SALVADOR', nome: 'Salvador', nome_ginfo: null, apelidos: [] } as Unidade,
-    { codigo: 'ARACAJU', nome: 'Aracaju', nome_ginfo: null, apelidos: [] } as Unidade,
-    { codigo: 'FOZ', nome: 'Foz', nome_ginfo: null, apelidos: [] } as Unidade,
-    { codigo: 'DIADEMA', nome: 'Diadema', nome_ginfo: null, apelidos: [] } as Unidade,
-    { codigo: 'LONDRINA', nome: 'Londrina', nome_ginfo: null, apelidos: [] } as Unidade,
+    { id: '1', codigo: 'SALVADOR', nome: 'Salvador', nome_ginfo: null, data_entrada: null, apelidos: [] },
+    { id: '2', codigo: 'ARACAJU', nome: 'Aracaju', nome_ginfo: null, data_entrada: null, apelidos: [] },
+    { id: '3', codigo: 'FOZ', nome: 'Foz', nome_ginfo: null, data_entrada: null, apelidos: [] },
+    { id: '4', codigo: 'DIADEMA', nome: 'Diadema', nome_ginfo: null, data_entrada: null, apelidos: [] },
+    { id: '5', codigo: 'LONDRINA', nome: 'Londrina', nome_ginfo: null, data_entrada: null, apelidos: [] },
   ]
 
   it('acusa divergência quando o arquivo é de uma única outra unidade (automação renomeou errado)', () => {
