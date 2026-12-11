@@ -7,7 +7,7 @@ import { useUnidades } from '@/hooks/useUnidades'
 import { useContas } from '@/hooks/useContas'
 import { parseDreXlsx, type ParseDreResult } from '@/lib/dre-xlsx-parser'
 import { parseDreFilename, type DreFilenameInfo } from '@/lib/dre-filename-parser'
-import { resolverUnidadeFlexivel } from '@/lib/unidade-resolver'
+import { unidadeDivergenteNoArquivo } from '@/lib/unidade-resolver'
 import { detectarAlteracoes, mesesParaComparar } from '@/lib/dre-diff-detector'
 import { PastaDropzone } from '@/components/importacao/PastaDropzone'
 import { ResolverUnidadesPanel } from '@/components/importacao/ResolverUnidadesPanel'
@@ -150,15 +150,13 @@ export function ImportacaoDrePage() {
         // SELECIONADAS: ...") contra a unidade que o NOME do arquivo indica —
         // pega o caso de a automação de download ter renomeado o arquivo
         // errado (nome diz uma unidade, conteúdo é de outra). `undefined`
-        // quando bate ou quando o arquivo não tem essa linha (não dá pra
-        // conferir, não bloqueia por falta de informação).
-        let unidadeDivergente: string | undefined
-        if (parsed.unidadeNoArquivo) {
-          const unidadeDoArquivo = resolverUnidadeFlexivel(parsed.unidadeNoArquivo, unidadesState)
-          if (!unidadeDoArquivo || unidadeDoArquivo.codigo !== unidade.codigo) {
-            unidadeDivergente = parsed.unidadeNoArquivo
-          }
-        }
+        // quando bate, quando o arquivo não tem essa linha, ou quando é um
+        // consolidado de grupo/cliente com várias unidades físicas listadas
+        // de propósito (ver `unidadeDivergenteNoArquivo`) — não bloqueia por
+        // falta de informação nem por falso positivo de consolidado.
+        const unidadeDivergente = parsed.unidadeNoArquivo
+          ? unidadeDivergenteNoArquivo(parsed.unidadeNoArquivo, unidade.codigo, unidadesState)
+          : undefined
 
         const chave = `${unidade.codigo}|${info.negocio}|${info.ano}`
         const mapaAtual = estadoPorCombo.get(chave)!

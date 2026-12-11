@@ -85,3 +85,40 @@ export function negocioPorPrefixo(nome: string): string {
   if (alvo.startsWith('CDR')) return 'ARM'
   return 'CONS'
 }
+
+/**
+ * Confere a linha "UNIDADES SELECIONADAS" de um DRE/Orçamento contra a
+ * unidade que o NOME do arquivo indica (pega automação que baixou/renomeou
+ * o arquivo errado — ex: nome diz Salvador, conteúdo é de Aracaju). Devolve
+ * o texto bruto do arquivo quando é divergência de verdade, senão
+ * `undefined` (bate, ou não dá pra confirmar).
+ *
+ * A linha pode listar vários itens separados por vírgula — um arquivo
+ * CONSOLIDADO de uma unidade física lista os negócios dela (ex: "FOZ ROTA,
+ * FOZ ARMAZEM, FOZ AS", tudo resolve pro mesmo código) mas um consolidado de
+ * grupo/cliente (ex: AMBEV, que não é uma unidade física) lista várias
+ * unidades físicas diferentes de propósito — não é erro, só não dá pra
+ * confirmar unidade nenhuma, então não bloqueia.
+ *
+ * Resolve cada item tentando exato (`resolverUnidade`) e, se não bater,
+ * substring direto contra o nome cadastrado (sem passar por
+ * `resolverUnidadeFlexivel` — aquela função só tenta substring depois de
+ * achar um prefixo de BI conhecido pra tirar, e textos como "FOZ ROTA" não
+ * têm prefixo nenhum pra tirar).
+ */
+export function unidadeDivergenteNoArquivo(unidadeNoArquivo: string, unidadeAlvoCodigo: string, unidades: Unidade[]): string | undefined {
+  function resolverItem(item: string): string | undefined {
+    const exato = resolverUnidade(item, unidades)
+    if (exato) return exato.codigo
+    const alvo = normalizarNomeUnidade(item)
+    return unidades.find(un => {
+      const nomeNorm = normalizarNomeUnidade(un.nome)
+      return nomeNorm !== '' && (alvo.includes(nomeNorm) || nomeNorm.includes(alvo))
+    })?.codigo
+  }
+
+  const itens = unidadeNoArquivo.split(',').map(s => s.trim()).filter(Boolean)
+  const codigosResolvidos = Array.from(new Set(itens.map(resolverItem).filter((c): c is string => c !== undefined)))
+  if (codigosResolvidos.length === 1 && codigosResolvidos[0] !== unidadeAlvoCodigo) return unidadeNoArquivo
+  return undefined
+}

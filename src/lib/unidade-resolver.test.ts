@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { negocioPorPrefixo, normalizarNomeUnidade, resolverUnidade } from './unidade-resolver'
+import { negocioPorPrefixo, normalizarNomeUnidade, resolverUnidade, unidadeDivergenteNoArquivo } from './unidade-resolver'
 import type { Unidade } from '@/types'
 
 describe('normalizarNomeUnidade', () => {
@@ -34,5 +34,31 @@ describe('resolverUnidade', () => {
 
   it('não resolve nome fora da lista de apelidos/nome/código', () => {
     expect(resolverUnidade('Unidade Desconhecida', unidades)).toBeUndefined()
+  })
+})
+
+describe('unidadeDivergenteNoArquivo', () => {
+  const unidades: Unidade[] = [
+    { codigo: 'SALVADOR', nome: 'Salvador', nome_ginfo: null, apelidos: [] } as Unidade,
+    { codigo: 'ARACAJU', nome: 'Aracaju', nome_ginfo: null, apelidos: [] } as Unidade,
+    { codigo: 'FOZ', nome: 'Foz', nome_ginfo: null, apelidos: [] } as Unidade,
+    { codigo: 'DIADEMA', nome: 'Diadema', nome_ginfo: null, apelidos: [] } as Unidade,
+    { codigo: 'LONDRINA', nome: 'Londrina', nome_ginfo: null, apelidos: [] } as Unidade,
+  ]
+
+  it('acusa divergência quando o arquivo é de uma única outra unidade (automação renomeou errado)', () => {
+    expect(unidadeDivergenteNoArquivo('ARACAJU ROTA', 'SALVADOR', unidades)).toBe('ARACAJU ROTA')
+  })
+
+  it('não acusa quando a unidade do arquivo bate com a do nome, mesmo com vários negócios da mesma unidade', () => {
+    expect(unidadeDivergenteNoArquivo('FOZ ROTA, FOZ ARMAZEM, FOZ AS', 'FOZ', unidades)).toBeUndefined()
+  })
+
+  it('não acusa num consolidado de grupo/cliente que lista várias unidades físicas diferentes de propósito (ex: AMBEV)', () => {
+    expect(unidadeDivergenteNoArquivo('DIADEMA ROTA, DIADEMA AS, LONDRINA ROTA, SALVADOR AS', 'AMBEV', unidades)).toBeUndefined()
+  })
+
+  it('não acusa quando nenhum item da lista resolve pra unidade nenhuma cadastrada', () => {
+    expect(unidadeDivergenteNoArquivo('UNIDADE DESCONHECIDA', 'SALVADOR', unidades)).toBeUndefined()
   })
 })
