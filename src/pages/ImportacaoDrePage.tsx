@@ -27,6 +27,10 @@ import type { AlteracaoRetroativa, Unidade } from '@/types'
 
 type Stage = 'idle' | 'resolvendo' | 'analisando' | 'preview' | 'importando' | 'done'
 
+// TODO: marcador temporário só pra confirmar visualmente que o deploy no
+// servidor pegou este commit — remover depois de confirmado com a Pamela.
+const DEBUG_BUILD_MARKER = 'BUILD-CHECK-7Q2KX9'
+
 const BATCH_SIZE = 200
 
 interface ArquivoProcessado {
@@ -351,6 +355,7 @@ export function ImportacaoDrePage() {
   if (stage === 'preview') {
     return (
       <div className="max-w-3xl space-y-4">
+        <p className="rounded-md bg-yellow-400 px-3 py-1 text-center text-xs font-bold text-black">{DEBUG_BUILD_MARKER}</p>
         <Card>
           <CardContent className="grid grid-cols-3 gap-4 pt-6 text-center">
             <div>
@@ -434,6 +439,7 @@ export function ImportacaoDrePage() {
   if (stage === 'resolvendo' && slugsNaoMapeados.length > 0) {
     return (
       <div className="max-w-3xl space-y-4">
+        <p className="rounded-md bg-yellow-400 px-3 py-1 text-center text-xs font-bold text-black">{DEBUG_BUILD_MARKER}</p>
         <ResolverUnidadesPanel slugs={slugsNaoMapeados} unidades={unidadesState} onResolvido={handleUnidadeResolvida} />
         <Toaster />
       </div>
@@ -442,6 +448,7 @@ export function ImportacaoDrePage() {
 
   return (
     <div className="space-y-6">
+      <p className="rounded-md bg-yellow-400 px-3 py-1 text-center text-xs font-bold text-black">{DEBUG_BUILD_MARKER}</p>
       <Tabs defaultValue="financeiro">
         <TabsList className="bg-gray-200/70 dark:bg-gray-700/70 p-1 rounded-xl inline-flex w-full md:w-auto">
           <TabsTrigger
