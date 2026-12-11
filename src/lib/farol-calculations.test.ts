@@ -149,6 +149,22 @@ describe('avrPorPrefixo', () => {
   it('retorna 0 quando não há REAL para o prefixo', () => {
     expect(avrPorPrefixo([], '021')).toBe(0)
   })
+
+  it('múltiplos prefixos: conta que fechou em crédito líquido (REALIZADO positivo) abate do total, não soma como gasto', () => {
+    // Caso real: unidade economizou tanto em Custo Operacional (021) que a
+    // conta fechou em crédito (GInfo manda REALIZADO positivo, ao contrário
+    // do normal) — Gastos Totais (900 = 021+158) tem que refletir esse
+    // crédito abatendo a Despesa Administrativa (158, normal), não somando
+    // os dois como se ambos fossem gasto.
+    const rows: DreLongoRow[] = [
+      linha('002', 1, 'MENSAL', 100000, 100000, 0, 100),
+      linha('021', 1, 'MENSAL', 0, 79440, 0, 79.44), // crédito: REALIZADO e AVR positivos, ao contrário do normal
+      linha('158', 1, 'MENSAL', -12000, -12000, 0, -12), // normal: gasto de 12% da receita
+    ]
+    const calc = normalizarParaCalculo(rows)
+    expect(avrPorPrefixo(calc, '021')).toBeCloseTo(-79.44, 2) // sozinho, já mostra o crédito como negativo
+    expect(avrPorPrefixo(calc, ['021', '158'])).toBeCloseTo(-67.44, 2) // combinado: -79.44 + 12 = -67.44, não 79.44+12=91.44
+  })
 })
 
 describe('calcularReceita', () => {

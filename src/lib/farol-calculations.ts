@@ -140,7 +140,16 @@ export function avrPorPrefixo(rows: DreCalculoRow[], prefixos: string | string[]
 
   const receita = calcularReceita(rows)
   if (receita === 0) return 0
-  const totalReal = somaReal(rows, lista)
+  // Soma com o sinal ORIGINAL do GInfo (negado, igual o AVR já faz em
+  // normalizarParaCalculo) — não `somaReal` (abs). Conta de custo vem
+  // negativa no normal (gasto), e negar torna positivo; mas se uma das
+  // contas do grupo fechar o período em crédito líquido (REALIZADO
+  // positivo — ex: unidade economizou tanto que sobrou caixa naquela
+  // linha, caso raro mas real), `somaReal`/abs trataria isso como MAIS
+  // gasto em vez de abater do total (ex: Gastos Totais 900 = 021+158
+  // somando os dois como positivos mesmo quando 021 foi um crédito) — a
+  // soma assinada deixa o crédito reduzir o total combinado de verdade.
+  const totalReal = -somaRealComSinal(rows, lista)
   return (totalReal / receita) * 100
 }
 
