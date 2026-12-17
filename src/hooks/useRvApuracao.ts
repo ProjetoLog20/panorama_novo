@@ -584,7 +584,13 @@ export function useRvApuracao({
                                         .filter(r => indicadoresImportadosDistribuicao.find(i => i.id === r.indicador_id)?.ano === ano)
                                         .map(r => r.mes)
                                       : rowsDre.filter(r => r.tipo_periodo === 'MENSAL' && r.ano === ano).map(r => r.mes)
-    setVerMesInterno(String(mesesComDado.length > 0 ? Math.max(...mesesComDado) : new Date().getMonth() + 1))
+    // `Math.max(...array)` estoura a pilha de chamadas (RangeError: Maximum
+    // call stack size exceeded) quando o array é grande — e no Financeiro
+    // (sem nenhum `incluir*Bi` acima) `mesesComDado` cai no fallback que usa
+    // `rowsDre` bruto, uma linha por unidade×negócio×conta×mês, fácil
+    // passar de dezenas de milhares de entradas. `reduce` não tem esse
+    // limite, independente do tamanho do array.
+    setVerMesInterno(String(mesesComDado.length > 0 ? mesesComDado.reduce((a, b) => Math.max(a, b)) : new Date().getMonth() + 1))
   }, [verAno, verMes, resultados, rowsDre, incluirIndicadoresBi, incluirDtoT2, resultadosDtoT2, incluirDtoT1, resultadosDtoT1, incluirGsd, resultadosGsd, incluirLogon, resultadosLogon, incluirExcessoVelocidade, resultadosExcessoVelocidade, incluirFai, resultadosFai, incluirTri, resultadosTri, indisponibilidadeTabela, resultadosIndisponibilidade, incluirPresenteismoDu, presenteismoDuMetas, incluirLogonDu, incluirDevolucao, resultadosDistribuicaoBi, incluirDescontoCivf, resultadosDescontoCivf, incluirDescontoStressTest, resultadosDescontoStressTest, incluirArmazemBi, resultadosArmazemBi, incluirArmazemT1Bi, resultadosArmazemT1Bi, incluirArmazemQuebras, resultadosArmazemQuebras, incluirGty, incluirTmv, incluirTempoRendicao, resultadosImportadosDistribuicao, indicadoresImportadosDistribuicao, valesPerdasTabela])
 
   const operacoesDisponiveis = useMemo(
