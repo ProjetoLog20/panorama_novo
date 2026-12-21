@@ -154,6 +154,39 @@ export function avrPorPrefixo(rows: DreCalculoRow[], prefixos: string | string[]
 }
 
 /** Impacto financeiro em R$. Custo: (meta-avr)/100*receita; Performance: (avr-meta)/100*receita. */
+/** Mesmos 4 períodos de `FarolFilters`/`FarolDeMetasPage` (mensal/ytd/s1/s2), mas como union local — evita lib (`farol-calculations.ts`) importar tipo de `components/farol/FarolFilters.tsx`. */
+export type PeriodoFarolCalc = 'mensal' | 'ytd' | 's1' | 's2'
+
+/**
+ * Filtra `rowsAno` (já filtrado por unidade×negócio×ano) pro período do
+ * Farol — mesma lógica de `dfBaseMensal`/`dfBaseYtd`/`dfBaseS1`/`dfBaseS2`
+ * em `FarolDeMetasPage.tsx`, extraída aqui pra ser reaproveitada pelo
+ * drill-down "por unidade" dos cards (`DetalheIndicadorPorUnidadeDialog`) sem
+ * duplicar a regra pra cada unidade física da AMBEV.
+ */
+export function rowsPeriodoFarol(
+  rowsAno: DreLongoRow[], periodo: PeriodoFarolCalc, mes: number | null, mesAcumMax: number | null,
+): DreLongoRow[] {
+  if (periodo === 'ytd') {
+    return mesAcumMax === null ? [] : rowsAno.filter(r => r.tipo_periodo === 'ACUMULADO_ANO' && r.mes === mesAcumMax)
+  }
+  if (periodo === 's1') {
+    if (mesAcumMax !== null && mesAcumMax <= 6) {
+      return rowsAno.filter(r => r.tipo_periodo === 'ACUMULADO_ANO' && r.mes === mesAcumMax)
+    }
+    return rowsAno.filter(r => r.tipo_periodo === 'MENSAL' && r.mes <= 6)
+  }
+  if (periodo === 's2') {
+    return rowsAno.filter(r => r.tipo_periodo === 'MENSAL' && r.mes >= 7 && r.mes <= 12)
+  }
+  return rowsAno.filter(r => r.tipo_periodo === 'MENSAL' && r.mes === mes)
+}
+
+/** `mes` de `buscarMetaOrcamento` pro período do Farol — mesma regra de `calcularIndicador` (`FarolDeMetasPage.tsx`): 13/14 pro semestre, 0 pro YTD (meta anual), o mês selecionado pro mensal. */
+export function mesOrcamentoDoPeriodo(periodo: PeriodoFarolCalc, mes: number | null): number {
+  return periodo === 's1' ? 13 : periodo === 's2' ? 14 : periodo === 'ytd' ? 0 : (mes ?? 0)
+}
+
 export function calcularImpactoFinanceiro(
   avr: number,
   meta: number | null,

@@ -15,8 +15,10 @@ import {
   calcularSerieCapturaReducaoCustos,
   calcularSerieReducaoCustos,
   mesesAtivosNoAno,
+  mesOrcamentoDoPeriodo,
   metaPorPrefixoAvo,
   normalizarParaCalculo,
+  rowsPeriodoFarol,
   somaRealAnoAnteriorComMedia,
   calcularExclusaoUnidadesNovas,
   unidadeNovaNoAno,
@@ -961,5 +963,58 @@ describe('mesesAtivosNoAno', () => {
 
   it('unidade que nem existia ainda nesse ano (entrada é no ano seguinte): cai no padrão de 12', () => {
     expect(mesesAtivosNoAno('2027-01-01', 2026)).toBe(12)
+  })
+})
+
+describe('rowsPeriodoFarol', () => {
+  const rowsAno: DreLongoRow[] = [
+    linha('002', 3, 'MENSAL', 100, 100, 0, 100),
+    linha('002', 6, 'MENSAL', 100, 100, 0, 100),
+    linha('002', 6, 'ACUMULADO_ANO', 600, 600, 0, 100),
+    linha('002', 8, 'MENSAL', 100, 100, 0, 100),
+    linha('002', 11, 'ACUMULADO_ANO', 1100, 1100, 0, 100),
+  ]
+
+  it('mensal: só o mês pedido', () => {
+    expect(rowsPeriodoFarol(rowsAno, 'mensal', 3, 11)).toEqual([rowsAno[0]])
+  })
+
+  it('ytd: ACUMULADO_ANO do mesAcumMax', () => {
+    expect(rowsPeriodoFarol(rowsAno, 'ytd', 8, 11)).toEqual([rowsAno[4]])
+  })
+
+  it('ytd sem mesAcumMax (nenhum ACUMULADO_ANO importado ainda): vazio', () => {
+    expect(rowsPeriodoFarol(rowsAno, 'ytd', 8, null)).toEqual([])
+  })
+
+  it('s1 com mesAcumMax <= 6: usa o ACUMULADO_ANO direto (número exato do GInfo)', () => {
+    expect(rowsPeriodoFarol(rowsAno, 's1', 6, 6)).toEqual([rowsAno[2]])
+  })
+
+  it('s1 com mesAcumMax > 6 (já importou depois de junho): reconstrói somando os MENSAL de jan-jun', () => {
+    expect(rowsPeriodoFarol(rowsAno, 's1', 8, 11)).toEqual([rowsAno[0], rowsAno[1]])
+  })
+
+  it('s2: sempre reconstrói somando os MENSAL de jul-dez, nunca usa ACUMULADO_ANO', () => {
+    expect(rowsPeriodoFarol(rowsAno, 's2', 8, 11)).toEqual([rowsAno[3]])
+  })
+})
+
+describe('mesOrcamentoDoPeriodo', () => {
+  it('s1 vira 13, s2 vira 14 (blocos de semestre do Orçamento)', () => {
+    expect(mesOrcamentoDoPeriodo('s1', 8)).toBe(13)
+    expect(mesOrcamentoDoPeriodo('s2', 8)).toBe(14)
+  })
+
+  it('ytd vira 0 (meta anual)', () => {
+    expect(mesOrcamentoDoPeriodo('ytd', 8)).toBe(0)
+  })
+
+  it('mensal usa o mês selecionado', () => {
+    expect(mesOrcamentoDoPeriodo('mensal', 8)).toBe(8)
+  })
+
+  it('mensal sem mês selecionado: 0', () => {
+    expect(mesOrcamentoDoPeriodo('mensal', null)).toBe(0)
   })
 })

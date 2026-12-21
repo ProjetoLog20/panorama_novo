@@ -24,13 +24,21 @@ interface MetaCardProps {
   meta: number | null
   impacto: number
   semaforo: Semaforo
+  /** Quando informado, o card vira clicável (drill-down por unidade — só faz sentido com AMBEV/consolidado selecionada, ver FarolDeMetasPage). */
+  onClick?: () => void
 }
 
-export function MetaCard({ codigo, nome, periodoTexto, avr, meta, impacto, semaforo }: MetaCardProps) {
+export function MetaCard({ codigo, nome, periodoTexto, avr, meta, impacto, semaforo, onClick }: MetaCardProps) {
   const corImpacto = meta === null ? 'semCor' : impacto >= 0 ? 'positivo' : 'negativo'
 
   return (
-    <Card className={cn('border-l-4 p-4', BORDA[semaforo.corClasse])}>
+    <Card
+      className={cn('border-l-4 p-4', BORDA[semaforo.corClasse], onClick && 'cursor-pointer transition-shadow hover:shadow-md')}
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }) : undefined}
+    >
       <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
         {nome}
         <IndicadorInfoButton codigo={codigo} />

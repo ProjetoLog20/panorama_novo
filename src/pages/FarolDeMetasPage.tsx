@@ -24,8 +24,9 @@ import {
   avrPorPrefixo, calcularEstouroZero, calcularEvolucaoReducaoCustos, calcularImpactoFinanceiro,
   calcularIncrementoUnidadesNovas, calcularReceita, calcularReducaoCustos, calcularSemaforo, calcularSerieAnual,
   calcularSerieCaptura, calcularSerieCapturaReducaoCustos, calcularSerieReducaoCustos, linhaBrutaBateContas,
-  normalizarParaCalculo, somaReal, somaRealAnoAnteriorComMedia, unidadeNovaNoAno,
+  mesOrcamentoDoPeriodo, normalizarParaCalculo, rowsPeriodoFarol, somaReal, somaRealAnoAnteriorComMedia, unidadeNovaNoAno,
 } from '@/lib/farol-calculations'
+import { DetalheIndicadorPorUnidadeDialog } from '@/components/farol/DetalheIndicadorPorUnidadeDialog'
 import type { UnidadeIncremento } from '@/lib/farol-calculations'
 import { buscarMetaOrcamento } from '@/lib/orcamento-farol'
 import { formatCurrencyInteiro } from '@/lib/utils'
@@ -94,6 +95,12 @@ export function FarolDeMetasPage() {
 
   const [cardEvolucao, setCardEvolucao] = useState(REDUCAO_CUSTOS_CARDS[0]?.nome ?? '')
 
+  // Drill-down "por unidade" dos cards — só faz sentido com AMBEV selecionada
+  // (consolidado de todas as unidades físicas); pedido do corporativo pra
+  // conseguir ver quem puxou o resultado de um indicador sem trocar de
+  // unidade card a card. Ver DetalheIndicadorPorUnidadeDialog.
+  const [codigoDetalhe, setCodigoDetalhe] = useState<string | null>(null)
+
   const anosDisponiveis = useMemo(() => unicos(rowsNegocio.map(r => r.ano)).sort((a, b) => a - b), [rowsNegocio])
   const [selAno, setSelAno] = useState<number | null>(null)
   useEffect(() => {
@@ -134,28 +141,15 @@ export function FarolDeMetasPage() {
     return acumRows.length > 0 ? Math.max(...acumRows.map(r => r.mes)) : null
   }, [rowsAno])
 
-  const dfBaseMensal = useMemo(
-    () => rowsAno.filter(r => r.tipo_periodo === 'MENSAL' && r.mes === selMes),
-    [rowsAno, selMes],
-  )
-  const dfBaseYtd = useMemo(
-    () => (mesAcumMax === null ? [] : rowsAno.filter(r => r.tipo_periodo === 'ACUMULADO_ANO' && r.mes === mesAcumMax)),
-    [rowsAno, mesAcumMax],
-  )
+  const dfBaseMensal = useMemo(() => rowsPeriodoFarol(rowsAno, 'mensal', selMes, mesAcumMax), [rowsAno, selMes, mesAcumMax])
+  const dfBaseYtd = useMemo(() => rowsPeriodoFarol(rowsAno, 'ytd', selMes, mesAcumMax), [rowsAno, selMes, mesAcumMax])
   // 1º semestre: enquanto o acumulado do banco ainda é Jan–Jun (mesAcumMax <= 6), usa
   // ele direto (número exato do GInfo). Depois de julho importado, reconstrói com os
   // meses Jan–Jun (soma exata pra R$; AVR de pacote mono-prefixo vira média ponderada).
-  const dfBaseS1 = useMemo(() => {
-    if (mesAcumMax !== null && mesAcumMax <= 6) return dfBaseYtd
-    return rowsAno.filter(r => r.tipo_periodo === 'MENSAL' && r.mes <= 6)
-  }, [rowsAno, mesAcumMax, dfBaseYtd])
-
+  const dfBaseS1 = useMemo(() => rowsPeriodoFarol(rowsAno, 's1', selMes, mesAcumMax), [rowsAno, selMes, mesAcumMax])
   // 2º semestre: não existe atalho "acumulado" (o ACUMULADO_ANO da view é sempre desde
   // janeiro) — sempre reconstrói somando os meses de Jul a Dez já importados.
-  const dfBaseS2 = useMemo(
-    () => rowsAno.filter(r => r.tipo_periodo === 'MENSAL' && r.mes >= 7 && r.mes <= 12),
-    [rowsAno],
-  )
+  const dfBaseS2 = useMemo(() => rowsPeriodoFarol(rowsAno, 's2', selMes, mesAcumMax), [rowsAno, selMes, mesAcumMax])
 
   const dfBase = periodo === 'ytd' ? dfBaseYtd : periodo === 's1' ? dfBaseS1 : periodo === 's2' ? dfBaseS2 : dfBaseMensal
   const periodoTexto = periodo === 'ytd'
@@ -188,7 +182,7 @@ export function FarolDeMetasPage() {
       ? null
       : buscarMetaOrcamento(orcamentoRows, {
           unidade: selUnidade, negocio: selNegocio, ano: selAno, codigo,
-          mes: periodo === 's1' ? 13 : periodo === 's2' ? 14 : isYtd ? 0 : (selMes ?? 0),
+          mes: mesOrcamentoDoPeriodo(periodo, selMes),
         })
     const semaforo = calcularSemaforo(avr, meta, info.natureza)
     const impacto = calcularImpactoFinanceiro(avr, meta, receita, info.natureza)
@@ -235,6 +229,7 @@ export function FarolDeMetasPage() {
             meta={meta}
             impacto={impacto}
             semaforo={semaforo}
+            onClick={selUnidade === 'AMBEV' && role === 'admin' ? () => setCodigoDetalhe(codigo) : undefined}
           />
         ))}
       </div>
@@ -585,6 +580,20 @@ export function FarolDeMetasPage() {
           </Tabs>
         )}
       </div>
+
+      <DetalheIndicadorPorUnidadeDialog
+        codigo={codigoDetalhe}
+        onOpenChange={v => { if (!v) setCodigoDetalhe(null) }}
+        rowsTodasUnidades={rowsTodasUnidades}
+        orcamentosTodasUnidades={orcamentosTodasUnidades}
+        unidades={unidadesSemAmbev}
+        negocio={selNegocio}
+        ano={selAno}
+        periodo={periodo}
+        selMes={selMes}
+        mesAcumMax={mesAcumMax}
+        periodoTexto={periodoTexto}
+      />
     </div>
   )
 }
