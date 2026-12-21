@@ -89,7 +89,7 @@ export function ImportarPainelPerdasAuxDialog({ unidades, onImportado }: Importa
         <p className="text-xs text-muted-foreground">
           Aceita .xlsx ou .csv, colunas <span className="font-mono">INDICADOR;NEGOCIO;ANO;MES;UNIDADE;VALOR</span> (decimal com vírgula no .csv).
           Indicadores: <span className="font-mono">Indisponibilidade</span> ou <span className="font-mono">Devolução</span>.
-          NEGOCIO: <span className="font-mono">CDL</span> (Rota) ou <span className="font-mono">CDR</span> (Armazém) pra unidades com 2 gerentes (ex: Camaçari) — qualquer outro valor vira Consolidado.
+          NEGOCIO: <span className="font-mono">CONS</span>, <span className="font-mono">ROTA</span>, <span className="font-mono">ARM</span> ou <span className="font-mono">EMP</span> direto, ou <span className="font-mono">CDL</span>/<span className="font-mono">CDR</span> (convenção antiga) pra unidades com gerentes separados por negócio (ex: Camaçari, Ponta Grossa) — qualquer outro valor vira Consolidado.
           Registros já existentes pro mesmo período e negócio são sobrescritos.
         </p>
 

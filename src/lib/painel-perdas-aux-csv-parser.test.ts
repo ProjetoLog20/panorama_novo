@@ -35,6 +35,18 @@ describe('parsePainelPerdasAuxCsv', () => {
     expect(linhas.map(l => l.negocio)).toEqual(['ROTA', 'ARM'])
   })
 
+  it('aceita o código do negócio direto na coluna (CONS/ROTA/ARM/EMP) — ex: Indisponibilidade só na Empurrada de uma unidade com gerentes separados', () => {
+    const texto = [
+      'INDICADOR;NEGOCIO;ANO;MES;UNIDADE;VALOR',
+      'Indisponibilidade;EMP;2026;1;PONTA_GROSSA;-97.104,00',
+      'Devolução;ARM;2026;1;PONTA_GROSSA;-10,00',
+      'Devolução;ROTA;2026;1;PONTA_GROSSA;-20,00',
+    ].join('\n')
+    const { linhas, erros } = parsePainelPerdasAuxCsv(texto)
+    expect(erros).toEqual([])
+    expect(linhas.map(l => l.negocio)).toEqual(['EMP', 'ARM', 'ROTA'])
+  })
+
   it('header é case-insensitive', () => {
     const texto = 'indicador;negocio;ano;mes;unidade;valor\nIndisponibilidade;CONS;2025;3;FOZ;-100,00'
     const { linhas } = parsePainelPerdasAuxCsv(texto)

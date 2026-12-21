@@ -18,6 +18,25 @@ const MAPA_INDICADOR: Record<string, PainelPerdasAux['indicador']> = {
 
 const COLUNAS_ESPERADAS = ['indicador', 'negocio', 'ano', 'mes', 'unidade', 'valor']
 
+/**
+ * Negócios que o usuário pode escrever DIRETO na coluna NEGOCIO desse
+ * arquivo (coluna dedicada, não um nome de unidade/operação) — diferente do
+ * uso normal de `negocioPorPrefixo` (extrai negócio de dentro de um nome tipo
+ * "CDL AS Camaçari"), aqui a célula já É o código do negócio. Sem isso,
+ * "EMP" (ex: Indisponibilidade que só ocorre na Empurrada de uma unidade com
+ * gerentes separados por negócio, como Ponta Grossa) não batia com
+ * `negocioPorPrefixo` (que só reconhece prefixo CDL/CDR num nome, não a
+ * palavra "EMP" sozinha) e caía no fallback 'CONS' — aparecia no Consolidado
+ * mas sumia quando o próprio gerente da Empurrada filtrava por negócio dele.
+ */
+const NEGOCIOS_DIRETOS = ['CONS', 'ROTA', 'ARM', 'EMP']
+
+/** NEGOCIO dessa coluna: código direto (CONS/ROTA/ARM/EMP) quando já vier assim, senão tenta `negocioPorPrefixo` (convenção antiga desse arquivo — "CDL"/"CDR" soltos na célula, ver teste). */
+function negocioDaColunaDedicada(valor: string): string {
+  const direto = valor.trim().toUpperCase()
+  return NEGOCIOS_DIRETOS.includes(direto) ? direto : negocioPorPrefixo(valor)
+}
+
 function toStr(v: string | number | undefined): string {
   return String(v ?? '').trim()
 }
@@ -59,7 +78,7 @@ function parsePainelPerdasAuxLinhas(linhas: (string | number)[][]): ParsePainelP
     }
 
     const unidade = toStr(cols[iUnidade]).toUpperCase()
-    const negocio = negocioPorPrefixo(toStr(cols[iNegocio]))
+    const negocio = negocioDaColunaDedicada(toStr(cols[iNegocio]))
     const ano = Number(toStr(cols[iAno]))
     const mes = Number(toStr(cols[iMes]))
     const valor = parseNumeroPtBr(cols[iValor])
@@ -78,9 +97,11 @@ function parsePainelPerdasAuxLinhas(linhas: (string | number)[][]): ParsePainelP
 /**
  * Lê o painel_de_perdas.csv no formato herdado do painel antigo:
  * `INDICADOR;NEGOCIO;ANO;MES;UNIDADE;VALOR` (decimal com vírgula).
- * NEGOCIO resolvido via `negocioPorPrefixo` (mesma convenção CDL=ROTA/
- * CDR=ARM de outros importadores; qualquer outro valor vira CONS) — migration_131.
- * Indicadores reconhecidos: "Indisponibilidade" e "Devolução" (case-insensitive).
+ * NEGOCIO aceita o código direto (CONS/ROTA/ARM/EMP) ou, por compatibilidade
+ * com arquivos antigos, o prefixo de nome CDL/CDR (`negocioPorPrefixo`, mesma
+ * convenção CDL=ROTA/CDR=ARM de outros importadores) — qualquer outro valor
+ * vira CONS. Ver `negocioDaColunaDedicada`. Indicadores reconhecidos:
+ * "Indisponibilidade" e "Devolução" (case-insensitive).
  */
 export function parsePainelPerdasAuxCsv(texto: string): ParsePainelPerdasAuxResultado {
   const linhasTexto = texto.split(/\r?\n/).map(l => l.trim()).filter(l => l !== '')
